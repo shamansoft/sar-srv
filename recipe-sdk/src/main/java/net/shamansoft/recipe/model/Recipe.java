@@ -111,6 +111,14 @@ public record Recipe(
     }
 
     /**
+     * Returns a copy of this recipe with the given metadata.
+     */
+    public Recipe withMetadata(RecipeMetadata metadata) {
+        return new Recipe(isRecipe, schemaVersion, recipeVersion, metadata, description, ingredients, equipment,
+                instructions, nutrition, notes, storage, userTags, userNotes);
+    }
+
+    /**
      * Returns a copy of this recipe with the given user tags.
      */
     public Recipe withUserTags(List<String> userTags) {
