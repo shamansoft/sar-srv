@@ -332,6 +332,17 @@ class RecipeStoreServiceTest {
     }
 
     @Test
+    @DisplayName("CachedRecipes.isFresh: expiry is extractedAt plus three months, clamped at month end")
+    void cachedRecipes_isFreshMonthEnd() {
+        // 2026-08-31 + 3 months = 2026-11-30 (clamped); now minus three months would give 2026-08-30 instead
+        RecipeStoreService.CachedRecipes entry =
+                RecipeStoreService.CachedRecipes.invalid(null, Instant.parse("2026-08-31T12:00:00Z"));
+
+        assertThat(entry.isFresh(Clock.fixed(Instant.parse("2026-11-30T12:00:00Z"), ZoneOffset.UTC))).isFalse();
+        assertThat(entry.isFresh(Clock.fixed(Instant.parse("2026-11-30T11:59:59Z"), ZoneOffset.UTC))).isTrue();
+    }
+
+    @Test
     @DisplayName("CachedRecipes.matches: only an equal, non-null fingerprint matches")
     void cachedRecipes_matches() {
         assertThat(RecipeStoreService.CachedRecipes.invalid("fp", null).matches("fp")).isTrue();

@@ -13,7 +13,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.Period;
 import java.time.ZoneOffset;
-import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
@@ -66,15 +65,16 @@ public class RecipeStoreService {
         }
 
         /**
-         * True when the extraction ran less than {@link #MAX_UNCHECKED_AGE} before now (UTC calendar months).
-         * An unknown extraction time is never fresh.
+         * True while now is before the entry's expiry: {@code extractedAt} plus {@link #MAX_UNCHECKED_AGE}, in UTC
+         * calendar months (2026-08-31 expires on 2026-11-30, the clamped anniversary). An unknown extraction time is
+         * never fresh.
          */
         public boolean isFresh(Clock clock) {
             if (extractedAt == null) {
                 return false;
             }
-            Instant cutoff = ZonedDateTime.now(clock.withZone(ZoneOffset.UTC)).minus(MAX_UNCHECKED_AGE).toInstant();
-            return extractedAt.isAfter(cutoff);
+            Instant expiry = extractedAt.atZone(ZoneOffset.UTC).plus(MAX_UNCHECKED_AGE).toInstant();
+            return clock.instant().isBefore(expiry);
         }
     }
 
