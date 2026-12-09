@@ -4,6 +4,8 @@ import lombok.extern.slf4j.Slf4j;
 import net.shamansoft.cookbook.service.PageKey;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
@@ -19,6 +21,8 @@ public class GoogleDrive {
     public static final String SAR_PAGE_KEY = "sarPageKey";
     /** {@code appProperties} key holding the 1-based output index of a recipe within its page. */
     public static final String SAR_OUTPUT = "sarOutput";
+    private static final tools.jackson.databind.json.JsonMapper METADATA_JSON =
+            tools.jackson.databind.json.JsonMapper.builder().build();
 
     private final RestClient driveClient;
     private final RestClient uploadClient;
@@ -124,9 +128,9 @@ public class GoogleDrive {
     }
 
     /**
-     * Renames and rewrites an existing file. Non-empty {@code appProperties} are merged into the file's.
+     * Renames and rewrites an existing file in one multipart request, so its metadata and content change
+     * together. Non-empty {@code appProperties} are merged into the file's.
      */
-    @SuppressWarnings("unchecked")
     public Item updateFile(Item file, String content, Map<String, String> appProperties, String authToken) {
         Map<String, Object> metadata = new java.util.HashMap<>();
         metadata.put("name", file.name());
@@ -134,19 +138,18 @@ public class GoogleDrive {
             metadata.put("appProperties", appProperties);
         }
         try {
-            driveClient.patch()
-                    .uri(uri -> uri.path("/files/" + file.id()).build())
-                    .header("Authorization", "Bearer " + authToken)
-                    .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
-                    .body(metadata)
-                    .retrieve()
-                    .body(new ParameterizedTypeReference<Map<String, Object>>() {
-                    });
+            Map<String, Object> response = multipartUpload(HttpMethod.PATCH, "/files/" + file.id(),
+                    metadata, content, authToken);
+            if (response == null || !response.containsKey("id")) {
+                throw new ClientException("Failed to update Drive file");
+            }
         } catch (Exception e) {
-            log.error("Failed to update file", e);
+            log.error("Failed to update file: {}", file.id(), e);
+            if (e instanceof ClientException) {
+                throw e;
+            }
             throw new ClientException("Failed to update file", e);
         }
-        updateFileContent(file.id(), content, authToken);
         log.info("Updated file '{}' with ID: {}", file.name(), file.id());
         return file;
     }
@@ -181,56 +184,25 @@ public class GoogleDrive {
     }
 
     /**
-     * Creates a file in the folder. Non-empty {@code appProperties} are set on the new file.
+     * Creates a file in the folder with its metadata and content in one multipart request, so a failed
+     * upload leaves no file behind. Non-empty {@code appProperties} are set on the new file.
      */
-    @SuppressWarnings("unchecked")
     public Item createFile(String name, String folderId, String content, Map<String, String> appProperties,
                            String authToken) {
+        Map<String, Object> metadata = new java.util.HashMap<>();
+        metadata.put("name", name);
+        metadata.put("parents", java.util.Collections.singletonList(folderId));
+        metadata.put("mimeType", "application/x-yaml");
+        if (!appProperties.isEmpty()) {
+            metadata.put("appProperties", appProperties);
+        }
+        log.debug("Creating new file '{}' in folder {}", name, folderId);
         try {
-            Map<String, Object> metadataMap = new java.util.HashMap<>();
-            metadataMap.put("name", name);
-            metadataMap.put("parents", java.util.Collections.singletonList(folderId));
-            metadataMap.put("mimeType", "application/x-yaml");
-            if (!appProperties.isEmpty()) {
-                metadataMap.put("appProperties", appProperties);
+            Map<String, Object> response = multipartUpload(HttpMethod.POST, "/files", metadata, content, authToken);
+            if (response == null || !response.containsKey("id")) {
+                throw new ClientException("Failed to create Drive file");
             }
-
-            log.debug("Creating new file '{}' in folder {}", name, folderId);
-
-            // Create the file with proper metadata first
-            Map<String, Object> createResponse = driveClient.post()
-                    .uri(uri -> uri.path("/files")
-                            .queryParam("fields", "id")
-                            .build())
-                    .header("Authorization", "Bearer " + authToken)
-                    .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
-                    .body(metadataMap)
-                    .retrieve()
-                    .body(new ParameterizedTypeReference<Map<String, Object>>() {
-                    });
-            // Step 2: Update the content of the created file
-            if (createResponse == null || !createResponse.containsKey("id")) {
-                throw new RuntimeException("Failed to create Drive file");
-            }
-
-            final Item file = new Item(createResponse.get("id").toString(), name);
-            log.debug("Created file {} metadata. Now uploading content...", file);
-
-            // Use the upload API to add the content to the file
-            Map<String, Object> updateResponse = uploadClient.patch()
-                    .uri(uri -> uri.path("/files/" + file.id())
-                            .queryParam("uploadType", "media")
-                            .queryParam("fields", "id")
-                            .build())
-                    .header("Authorization", "Bearer " + authToken)
-                    .contentType(new org.springframework.http.MediaType("application", "x-yaml", java.nio.charset.StandardCharsets.UTF_8))
-                    .body(content)
-                    .retrieve()
-                    .body(new ParameterizedTypeReference<Map<String, Object>>() {
-                    });
-            if (updateResponse == null || !updateResponse.containsKey("id")) {
-                throw new ClientException("Failed to upload content to Drive file");
-            }
+            Item file = new Item(response.get("id").toString(), name);
             log.info("File {} created successfully", file);
             return file;
         } catch (Exception e) {
@@ -240,6 +212,33 @@ public class GoogleDrive {
             }
             throw new ClientException("Failed to create file", e);
         }
+    }
+
+    /**
+     * Sends JSON metadata and YAML content as one {@code multipart/related} upload
+     * (<a href="https://developers.google.com/workspace/drive/api/guides/manage-uploads#multipart">Drive multipart upload</a>).
+     */
+    private Map<String, Object> multipartUpload(HttpMethod method, String path, Map<String, Object> metadata,
+                                                String content, String authToken) {
+        String boundary = "sar-" + java.util.UUID.randomUUID();
+        String body = "--" + boundary + "\r\n"
+                + "Content-Type: application/json; charset=UTF-8\r\n\r\n"
+                + METADATA_JSON.writeValueAsString(metadata) + "\r\n"
+                + "--" + boundary + "\r\n"
+                + "Content-Type: application/x-yaml; charset=UTF-8\r\n\r\n"
+                + content + "\r\n"
+                + "--" + boundary + "--\r\n";
+        return uploadClient.method(method)
+                .uri(uri -> uri.path(path)
+                        .queryParam("uploadType", "multipart")
+                        .queryParam("fields", "id")
+                        .build())
+                .header("Authorization", "Bearer " + authToken)
+                .contentType(MediaType.parseMediaType("multipart/related; boundary=" + boundary))
+                .body(body.getBytes(StandardCharsets.UTF_8))
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {
+                });
     }
 
     /**

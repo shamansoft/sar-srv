@@ -370,8 +370,13 @@ class AddRecipeIT {
         // file directly
         verify(getRequestedFor(urlPathEqualTo("/files"))
                 .withQueryParam("q", containing("chocolate-chip-cookies.yaml")));
-        verify(postRequestedFor(urlPathEqualTo("/files")));
-        verify(patchRequestedFor(urlPathMatching("/files/file-456.*")));
+        // Metadata (with the page tag) and content go up in one multipart request
+        verify(1, postRequestedFor(urlPathEqualTo("/files"))
+                .withQueryParam("uploadType", equalTo("multipart"))
+                .withHeader("Content-Type", containing("multipart/related"))
+                .withRequestBody(containing("\"sarPageKey\""))
+                .withRequestBody(containing("Chocolate Chip Cookies")));
+        verify(0, patchRequestedFor(urlPathMatching("/files/.*")));
     }
 
     @Test

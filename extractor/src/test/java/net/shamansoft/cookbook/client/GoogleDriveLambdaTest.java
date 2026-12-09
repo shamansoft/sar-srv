@@ -49,16 +49,9 @@ class GoogleDriveLambdaTest {
         URI u3 = invoke.apply("lambda$createFolder$0", new Object[]{builder});
         assertThat(u3.toString()).contains("/files");
 
-        // createFile lambdas
-        GoogleDrive.Item dummy = new GoogleDrive.Item("id123", "name.yaml");
-        URI u4 = invoke.apply("lambda$createFile$0", new Object[]{builder});
-        assertThat(u4.toString()).contains("/files");
-        URI u5 = invoke.apply("lambda$createFile$1", new Object[]{dummy, builder});
-        assertThat(u5.toString()).contains("/files/").contains(dummy.id());
-
-        // updateFile lambdas
-        URI u6 = invoke.apply("lambda$updateFile$0", new Object[]{dummy, builder});
-        assertThat(u6.toString()).contains(dummy.id());
+        // multipart upload lambda (create and update)
+        URI u4 = invoke.apply("lambda$multipartUpload$0", new Object[]{"/files/id123", builder});
+        assertThat(u4.toString()).contains("/files/id123").contains("uploadType=multipart");
         URI u7 = invoke.apply("lambda$updateFileContent$0", new Object[]{"file123", builder});
         assertThat(u7.toString()).contains("uploadType=media");
 

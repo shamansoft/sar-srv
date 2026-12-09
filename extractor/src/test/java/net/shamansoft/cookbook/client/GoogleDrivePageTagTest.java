@@ -3,6 +3,9 @@ package net.shamansoft.cookbook.client;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.mock.http.client.MockClientHttpRequest;
+import org.springframework.test.web.client.RequestMatcher;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
@@ -13,9 +16,10 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 /** Page tagging and lookup against a mocked Drive HTTP API. */
@@ -37,51 +41,99 @@ class GoogleDrivePageTagTest {
         client = new GoogleDrive(driveBuilder.build(), uploadBuilder.build());
     }
 
+    private static final String MULTIPART = "?uploadType=multipart&fields=id";
+
+    /** Asserts a multipart/related body with a JSON metadata part and a YAML content part. */
+    private static RequestMatcher multipart(String... jsonFragments) {
+        return request -> {
+            MediaType type = request.getHeaders().getContentType();
+            assertThat(type.isCompatibleWith(MediaType.parseMediaType("multipart/related"))).isTrue();
+            String boundary = type.getParameter("boundary");
+            String body = ((MockClientHttpRequest) request).getBodyAsString();
+            assertThat(body).startsWith("--" + boundary + "\r\n").endsWith("--" + boundary + "--\r\n");
+            String json = body.substring(body.indexOf("Content-Type: application/json"),
+                    body.indexOf("Content-Type: application/x-yaml"));
+            for (String fragment : jsonFragments) {
+                assertThat(json).contains(fragment);
+            }
+            assertThat(body).contains("Content-Type: application/x-yaml; charset=UTF-8\r\n\r\nname: Pie\r\n");
+        };
+    }
+
     @Test
-    void createFileSetsAppProperties() {
-        drive.expect(requestTo(DRIVE + "/files?fields=id"))
+    void createFileSendsTagAndContentInOneRequest() {
+        upload.expect(requestTo(UPLOAD + "/files" + MULTIPART))
                 .andExpect(method(HttpMethod.POST))
-                .andExpect(jsonPath("$.name").value("pie.yaml"))
-                .andExpect(jsonPath("$.appProperties.sarPageKey").value(KEY))
-                .andExpect(jsonPath("$.appProperties.sarOutput").value("2"))
-                .andRespond(withSuccess("{\"id\":\"f1\"}", MediaType.APPLICATION_JSON));
-        upload.expect(requestTo(UPLOAD + "/files/f1?uploadType=media&fields=id"))
-                .andExpect(method(HttpMethod.PATCH))
+                .andExpect(multipart("\"name\":\"pie.yaml\"", "\"parents\":[\"folder1\"]",
+                        "\"mimeType\":\"application/x-yaml\"",
+                        "\"sarPageKey\":\"" + KEY + "\"", "\"sarOutput\":\"2\""))
                 .andRespond(withSuccess("{\"id\":\"f1\"}", MediaType.APPLICATION_JSON));
 
-        var file = client.createFile("pie.yaml", "folder1", "yaml",
+        var file = client.createFile("pie.yaml", "folder1", "name: Pie",
                 Map.of("sarPageKey", KEY, "sarOutput", "2"), "token");
 
         assertThat(file.id()).isEqualTo("f1");
-        drive.verify();
         upload.verify();
+        drive.verify();
     }
 
     @Test
     void createFileWithoutAppPropertiesSendsNone() {
-        drive.expect(requestTo(DRIVE + "/files?fields=id"))
-                .andExpect(jsonPath("$.appProperties").doesNotExist())
-                .andRespond(withSuccess("{\"id\":\"f1\"}", MediaType.APPLICATION_JSON));
-        upload.expect(requestTo(UPLOAD + "/files/f1?uploadType=media&fields=id"))
+        upload.expect(requestTo(UPLOAD + "/files" + MULTIPART))
+                .andExpect(request -> assertThat(((MockClientHttpRequest) request).getBodyAsString())
+                        .doesNotContain("appProperties"))
                 .andRespond(withSuccess("{\"id\":\"f1\"}", MediaType.APPLICATION_JSON));
 
-        client.createFile("pie.yaml", "folder1", "yaml", Map.of(), "token");
+        client.createFile("pie.yaml", "folder1", "name: Pie", Map.of(), "token");
+        upload.verify();
+    }
+
+    @Test
+    void updateFileSendsTagAndContentInOneRequest() {
+        upload.expect(requestTo(UPLOAD + "/files/f1" + MULTIPART))
+                .andExpect(method(HttpMethod.PATCH))
+                .andExpect(multipart("\"name\":\"pie.yaml\"", "\"sarPageKey\":\"" + KEY + "\""))
+                .andRespond(withSuccess("{\"id\":\"f1\"}", MediaType.APPLICATION_JSON));
+
+        client.updateFile(new GoogleDrive.Item("f1", "pie.yaml"), "name: Pie", Map.of("sarPageKey", KEY), "token");
+        upload.verify();
         drive.verify();
     }
 
     @Test
-    void updateFileMergesAppProperties() {
-        drive.expect(requestTo(DRIVE + "/files/f1"))
-                .andExpect(method(HttpMethod.PATCH))
-                .andExpect(jsonPath("$.name").value("pie.yaml"))
-                .andExpect(jsonPath("$.appProperties.sarPageKey").value(KEY))
-                .andRespond(withSuccess("{\"id\":\"f1\"}", MediaType.APPLICATION_JSON));
-        upload.expect(requestTo(UPLOAD + "/files/f1?uploadType=media&fields=id"))
-                .andRespond(withSuccess("{\"id\":\"f1\"}", MediaType.APPLICATION_JSON));
+    void failedCreateMakesNoOtherRequest() {
+        upload.expect(requestTo(UPLOAD + "/files" + MULTIPART)).andRespond(withServerError());
 
-        client.updateFile(new GoogleDrive.Item("f1", "pie.yaml"), "yaml", Map.of("sarPageKey", KEY), "token");
-        drive.verify();
+        assertThatThrownBy(() -> client.createFile("pie.yaml", "folder1", "name: Pie", Map.of("sarPageKey", KEY), "token"))
+                .isInstanceOf(ClientException.class)
+                .hasMessage("Failed to create file");
         upload.verify();
+        drive.verify();
+    }
+
+    @Test
+    void failedUpdateMakesNoOtherRequest() {
+        upload.expect(requestTo(UPLOAD + "/files/f1" + MULTIPART)).andRespond(withStatus(HttpStatus.UNAUTHORIZED));
+
+        assertThatThrownBy(() -> client.updateFile(new GoogleDrive.Item("f1", "pie.yaml"), "name: Pie",
+                Map.of("sarPageKey", KEY), "token"))
+                .isInstanceOf(ClientException.class)
+                .hasMessage("Failed to update file");
+        upload.verify();
+        drive.verify();
+    }
+
+    @Test
+    void responseWithoutIdFails() {
+        upload.expect(requestTo(UPLOAD + "/files" + MULTIPART))
+                .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+        upload.expect(requestTo(UPLOAD + "/files/f1" + MULTIPART))
+                .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+
+        assertThatThrownBy(() -> client.createFile("pie.yaml", "folder1", "name: Pie", Map.of(), "token"))
+                .hasMessage("Failed to create Drive file");
+        assertThatThrownBy(() -> client.updateFile(new GoogleDrive.Item("f1", "pie.yaml"), "name: Pie", Map.of(), "token"))
+                .hasMessage("Failed to update Drive file");
     }
 
     @Test
