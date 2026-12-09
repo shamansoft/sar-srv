@@ -1,5 +1,6 @@
 package net.shamansoft.cookbook.service;
 
+import net.shamansoft.cookbook.exception.UrlFetchException;
 import net.shamansoft.cookbook.html.HtmlExtractor;
 import net.shamansoft.cookbook.html.PageContent;
 import net.shamansoft.cookbook.service.gemini.GeminiRestTransformer;
@@ -90,18 +91,31 @@ class RecipeServiceExtractionCacheTest {
 
     /** A request that carried the page (HTML from the extension). */
     private RecipeService.PageSource providedPage() {
-        return new RecipeService.PageSource(true, () -> {
+        return RecipeService.PageSource.provided(() -> {
             loads.incrementAndGet();
             return PageContent.html(HTML);
         });
     }
 
-    /** A URL-only request: the page is loaded only when needed. */
+    /** A URL-only request (POST /v1/recipes/url): fetched with the blocked-page check, only when needed. */
     private RecipeService.PageSource lazyPage() {
-        return new RecipeService.PageSource(false, () -> {
+        return RecipeService.PageSource.fetched(() -> {
             loads.incrementAndGet();
             return PageContent.html(HTML);
-        });
+        }, true);
+    }
+
+    /** POST /v1/recipes without usable HTML: fetched without the blocked-page check. */
+    private RecipeService.PageSource uncheckedPage() {
+        return RecipeService.PageSource.fetched(() -> {
+            loads.incrementAndGet();
+            return PageContent.html(HTML);
+        }, false);
+    }
+
+    private void verifyEntryUnchanged() {
+        verify(recipeStoreService, never()).storeValidRecipes(any(), any(), any(), any(), any());
+        verify(recipeStoreService, never()).storeInvalidRecipe(any(), any(), any(), any());
     }
 
     private void cached(RecipeStoreService.CachedRecipes entry) {
@@ -250,7 +264,7 @@ class RecipeServiceExtractionCacheTest {
             when(transformer.transformMarkdown(markdown, URL)).thenReturn(Transformer.Response.recipe(freshRecipe));
 
             var result = service.createOrGetCached(URL,
-                    new RecipeService.PageSource(false, () -> PageContent.markdown(markdown)));
+                    RecipeService.PageSource.fetched(() -> PageContent.markdown(markdown), true));
 
             assertThat(result.fromCache()).isFalse();
             verify(recipeStoreService).storeValidRecipes(KEY, URL, List.of(freshRecipe), "fp-md", NOW);
@@ -326,6 +340,128 @@ class RecipeServiceExtractionCacheTest {
             assertThat(result.fromCache()).isFalse();
             assertThat(loads).hasValue(1);
             verify(recipeStoreService).storeInvalidRecipe(eq(KEY), eq(URL), eq("fp-new"), eq(NOW));
+        }
+    }
+
+    @Nested
+    @DisplayName("failed refresh keeps the cached extraction")
+    class FailedRefresh {
+
+        private final RecipeStoreService.CachedRecipes oldEntry =
+                RecipeStoreService.CachedRecipes.valid(List.of(cachedRecipe), "fp-old", OLD_EXTRACTION);
+
+        @Test
+        @DisplayName("page load throws IOException")
+        void loadThrowsIoException() throws IOException {
+            cached(oldEntry);
+
+            var result = service.createOrGetCached(URL, RecipeService.PageSource.fetched(() -> {
+                throw new IOException("connection reset");
+            }, false));
+
+            assertThat(result.fromCache()).isTrue();
+            assertThat(result.response().recipes()).containsExactly(cachedRecipe);
+            assertThat(result.extractedAt()).isEqualTo(OLD_EXTRACTION);
+            verifyEntryUnchanged();
+        }
+
+        @Test
+        @DisplayName("page load throws UrlFetchException (blocked, 404, markdown.new unavailable)")
+        void loadThrowsUrlFetchException() throws IOException {
+            cached(oldEntry);
+
+            var result = service.createOrGetCached(URL, RecipeService.PageSource.fetched(() -> {
+                throw new UrlFetchException(URL, 404);
+            }, true));
+
+            assertThat(result.fromCache()).isTrue();
+            assertThat(result.response().recipes()).containsExactly(cachedRecipe);
+            verifyEntryUnchanged();
+        }
+
+        @Test
+        @DisplayName("re-extraction throws (Gemini or validation failure)")
+        void extractionThrows() throws IOException {
+            cached(oldEntry);
+            pageFingerprint("fp-new");
+            when(transformer.transform(HTML, URL)).thenThrow(new IllegalStateException("Gemini 503"));
+
+            var result = service.createOrGetCached(URL, lazyPage());
+
+            assertThat(result.fromCache()).isTrue();
+            assertThat(result.response().recipes()).containsExactly(cachedRecipe);
+            verifyEntryUnchanged();
+        }
+
+        @Test
+        @DisplayName("re-extraction of provided HTML throws")
+        void providedPageExtractionThrows() throws IOException {
+            cached(RecipeStoreService.CachedRecipes.valid(List.of(cachedRecipe), "fp-old", NOW.minusSeconds(60)));
+            pageFingerprint("fp-new");
+            when(transformer.transform(HTML, URL)).thenThrow(new IllegalStateException("validation failed"));
+
+            var result = service.createOrGetCached(URL, providedPage());
+
+            assertThat(result.fromCache()).isTrue();
+            assertThat(result.response().recipes()).containsExactly(cachedRecipe);
+            verifyEntryUnchanged();
+        }
+
+        @Test
+        @DisplayName("a page fetched without the blocked-page check that shows no recipe keeps the valid entry")
+        void uncheckedReloadNotRecipeKeepsEntry() throws IOException {
+            cached(oldEntry);
+            pageFingerprint("fp-challenge");
+            extractionReturns(Transformer.Response.notRecipe());
+
+            var result = service.createOrGetCached(URL, uncheckedPage());
+
+            assertThat(result.fromCache()).isTrue();
+            assertThat(result.response().recipes()).containsExactly(cachedRecipe);
+            assertThat(result.extractedAt()).isEqualTo(OLD_EXTRACTION);
+            verifyEntryUnchanged();
+        }
+
+        @Test
+        @DisplayName("Markdown from markdown.new that shows no recipe keeps the valid entry")
+        void markdownReloadNotRecipeKeepsEntry() throws IOException {
+            String markdown = "Just a moment...";
+            cached(oldEntry);
+            when(pageFingerprintService.fingerprint(PageContent.markdown(markdown))).thenReturn("fp-md");
+            when(transformer.transformMarkdown(markdown, URL)).thenReturn(Transformer.Response.notRecipe());
+
+            var result = service.createOrGetCached(URL,
+                    RecipeService.PageSource.fetched(() -> PageContent.markdown(markdown), true));
+
+            assertThat(result.fromCache()).isTrue();
+            assertThat(result.response().recipes()).containsExactly(cachedRecipe);
+            verifyEntryUnchanged();
+        }
+
+        @Test
+        @DisplayName("a checked HTML fetch that shows no recipe replaces the entry with the verdict")
+        void checkedReloadNotRecipeReplacesEntry() throws IOException {
+            cached(oldEntry);
+            pageFingerprint("fp-new");
+            extractionReturns(Transformer.Response.notRecipe());
+
+            var result = service.createOrGetCached(URL, lazyPage());
+
+            assertThat(result.fromCache()).isFalse();
+            assertThat(result.response().isRecipe()).isFalse();
+            verify(recipeStoreService).storeInvalidRecipe(KEY, URL, "fp-new", NOW);
+        }
+
+        @Test
+        @DisplayName("a cache miss still propagates a failed page load")
+        void missPropagatesLoadFailure() {
+            when(recipeStoreService.findCachedRecipes(KEY)).thenReturn(Optional.empty());
+
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.createOrGetCached(URL,
+                            RecipeService.PageSource.fetched(() -> {
+                                throw new IOException("down");
+                            }, false)))
+                    .isInstanceOf(IOException.class);
         }
     }
 

@@ -73,9 +73,11 @@ public class RecipeService {
             log.warn("Failed to decompress HTML, falling back to URL fetch: {}", e.getMessage());
         }
         String html = decompressed;
+        PageLoader loader = () -> PageContent.html(htmlExtractor.extractHtml(url, html));
+        // Without usable HTML from the extension, extractHtml fetches the page with no blocked-page check
         boolean provided = html != null && !html.isBlank();
         return extractAndStore(userId, url, title,
-                new PageSource(provided, () -> PageContent.html(htmlExtractor.extractHtml(url, html))));
+                provided ? PageSource.provided(loader) : PageSource.fetched(loader, false));
     }
 
     /**
@@ -83,7 +85,7 @@ public class RecipeService {
      * markdown.new when the direct fetch is blocked.
      */
     public RecipeResponse createRecipeFromUrl(String userId, String url, String title) throws IOException {
-        return extractAndStore(userId, url, title, new PageSource(false, () -> htmlExtractor.fetchWithFallback(url)));
+        return extractAndStore(userId, url, title, PageSource.fetched(() -> htmlExtractor.fetchWithFallback(url), true));
     }
 
     private RecipeResponse extractAndStore(String userId, String url, String title, PageSource source) throws IOException {
@@ -241,31 +243,61 @@ public class RecipeService {
                 log.debug("Cache HIT (extracted {}, no page provided) for URL key: {}", hit.extractedAt(), urlKey);
                 return CachedExtraction.fromCache(hit);
             }
-            PageContent page = source.load();
-            String fingerprint = pageFingerprintService.fingerprint(page);
-            if (hit.matches(fingerprint)) {
-                log.debug("Cache HIT (page fingerprint matches) for URL key: {}", urlKey);
+            try {
+                PageContent page = source.load();
+                String fingerprint = pageFingerprintService.fingerprint(page);
+                if (hit.matches(fingerprint)) {
+                    log.debug("Cache HIT (page fingerprint matches) for URL key: {}", urlKey);
+                    return CachedExtraction.fromCache(hit);
+                }
+                log.info("Cache entry is stale ({}) - re-extracting URL: {}",
+                        hit.pageFingerprint() == null ? "no page fingerprint" : "page fingerprint changed", url);
+                return refresh(url, urlKey, hit, source, page, fingerprint);
+            } catch (IOException | RuntimeException e) {
+                // A failed refresh must not lose the cached extraction; the entry stays as it was
+                log.warn("Could not refresh the cache entry - serving the cached extraction. URL: {}, error: {}",
+                        url, e.toString());
                 return CachedExtraction.fromCache(hit);
             }
-            log.info("Cache entry is stale ({}) - re-extracting URL: {}",
-                    hit.pageFingerprint() == null ? "no page fingerprint" : "page fingerprint changed", url);
-            return extract(url, urlKey, page, fingerprint);
         }
 
         // Cache miss — load the page, then extract
         PageContent page = source.load();
-        return extract(url, urlKey, page, pageFingerprintService.fingerprint(page));
+        String fingerprint = pageFingerprintService.fingerprint(page);
+        Instant extractedAt = clock.instant();
+        var response = transform(url, urlKey, page);
+        store(url, urlKey, page, fingerprint, extractedAt, response);
+        return new CachedExtraction(response, extractedAt, false);
     }
 
-    private CachedExtraction extract(String url, String urlKey, PageContent page, String fingerprint) {
+    /**
+     * Re-extracts a page whose cache entry is stale and replaces the entry. A valid entry is kept, and returned,
+     * when the new extraction finds no recipe on a page SAR loaded without a blocked-page check (or as Markdown):
+     * such a page may be a challenge or error page rather than a page without a recipe.
+     */
+    private CachedExtraction refresh(String url, String urlKey, RecipeStoreService.CachedRecipes hit,
+                                     PageSource source, PageContent page, String fingerprint) {
+        Instant extractedAt = clock.instant();
+        var response = transform(url, urlKey, page);
+        if (hit.valid() && !response.isRecipe() && !source.checked(page)) {
+            log.warn("Reloaded page shows no recipe but was not checked for blocking - keeping the cached "
+                    + "extraction. URL: {}", url);
+            return CachedExtraction.fromCache(hit);
+        }
+        store(url, urlKey, page, fingerprint, extractedAt, response);
+        return new CachedExtraction(response, extractedAt, false);
+    }
+
+    private Transformer.Response transform(String url, String urlKey, PageContent page) {
         log.info("Extracted {} - URL: {}, length: {} chars, URL key: {}",
                 page.format(), url, page.content().length(), urlKey);
-        Instant extractedAt = clock.instant();
-
-        var response = page.isMarkdown()
+        return page.isMarkdown()
                 ? transformer.transformMarkdown(page.content(), url)
                 : transformer.transform(page.content(), url);
+    }
 
+    private void store(String url, String urlKey, PageContent page, String fingerprint, Instant extractedAt,
+                       Transformer.Response response) {
         if (response.isRecipe()) {
             recipeStoreService.storeValidRecipes(urlKey, url, response.recipes(), fingerprint, extractedAt);
             log.debug("Cached {} recipe(s) for URL key: {}", response.recipes().size(), urlKey);
@@ -279,7 +311,6 @@ public class RecipeService {
             log.warn("Gemini determined content is NOT a recipe - URL: {}, URL key: {}", url, urlKey);
             recipeStoreService.storeInvalidRecipe(urlKey, url, fingerprint, extractedAt);
         }
-        return new CachedExtraction(response, extractedAt, false);
     }
 
     /**
@@ -475,21 +506,42 @@ public class RecipeService {
     }
 
     /**
-     * Where a request's page comes from. {@code provided} is true when the request carried the page (HTML from the
-     * extension); then loading it costs nothing. {@link #load()} calls the loader at most once.
+     * Where a request's page comes from. A <em>provided</em> page came with the request (HTML from the extension);
+     * loading it costs nothing. Otherwise SAR fetches it, either with a blocked-page check ({@code checked}: a
+     * challenge, soft-404 or JS shell page is rejected) or without one. {@link #load()} calls the loader at most
+     * once.
      */
     static final class PageSource {
         private final boolean provided;
+        private final boolean checkedFetch;
         private final PageLoader loader;
         private PageContent page;
 
-        PageSource(boolean provided, PageLoader loader) {
+        private PageSource(boolean provided, boolean checkedFetch, PageLoader loader) {
             this.provided = provided;
+            this.checkedFetch = checkedFetch;
             this.loader = loader;
+        }
+
+        static PageSource provided(PageLoader loader) {
+            return new PageSource(true, false, loader);
+        }
+
+        static PageSource fetched(PageLoader loader, boolean checked) {
+            return new PageSource(false, checked, loader);
         }
 
         boolean provided() {
             return provided;
+        }
+
+        /**
+         * True when a "no recipe" verdict on this page can be trusted: the page came with the request, or SAR
+         * fetched it as HTML with the blocked-page check. Markdown from markdown.new may be an undetected
+         * challenge page.
+         */
+        boolean checked(PageContent loaded) {
+            return provided || (checkedFetch && !loaded.isMarkdown());
         }
 
         PageContent load() throws IOException {
