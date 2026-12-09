@@ -112,7 +112,12 @@ public class StructuredDataStrategy implements CleanupStrategy {
                 .orElse(jsonString);
     }
 
-    private List<JsonNode> findRecipeNodes(JsonNode json) {
+    /** True when a parsed JSON-LD block holds a schema.org Recipe node (top level, in {@code @graph} or as mainEntity). */
+    public static boolean containsRecipe(JsonNode json) {
+        return findRecipeNodes(json).stream().anyMatch(StructuredDataStrategy::isRecipeType);
+    }
+
+    private static List<JsonNode> findRecipeNodes(JsonNode json) {
         List<JsonNode> candidates = new ArrayList<>();
         Iterable<JsonNode> roots = json.isArray() ? json : List.of(json);
         for (JsonNode root : roots) {
@@ -126,7 +131,7 @@ public class StructuredDataStrategy implements CleanupStrategy {
         return candidates;
     }
 
-    private void addWithMainEntity(JsonNode node, List<JsonNode> candidates) {
+    private static void addWithMainEntity(JsonNode node, List<JsonNode> candidates) {
         candidates.add(node);
         JsonNode mainEntity = node.path("mainEntity");
         if (mainEntity.isArray()) {
@@ -136,7 +141,7 @@ public class StructuredDataStrategy implements CleanupStrategy {
         }
     }
 
-    private boolean isRecipeType(JsonNode node) {
+    private static boolean isRecipeType(JsonNode node) {
         if (node.has("@type")) {
             JsonNode type = node.get("@type");
             if (type.isTextual()) return "Recipe".equals(type.asText());
