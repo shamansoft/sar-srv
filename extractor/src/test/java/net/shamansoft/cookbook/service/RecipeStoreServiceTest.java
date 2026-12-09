@@ -10,12 +10,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -57,7 +60,7 @@ class RecipeStoreServiceTest {
                 recipeStoreService.findCachedRecipes("hash-123");
 
         assertThat(result).isEmpty();
-        verify(repository, never()).findByContentHash(any());
+        verify(repository, never()).findByUrlKey(any());
     }
 
     @Test
@@ -68,7 +71,7 @@ class RecipeStoreServiceTest {
                 recipeStoreService.findCachedRecipes(null);
 
         assertThat(result).isEmpty();
-        verify(repository, never()).findByContentHash(any());
+        verify(repository, never()).findByUrlKey(any());
     }
 
     @Test
@@ -85,7 +88,7 @@ class RecipeStoreServiceTest {
     @DisplayName("findCachedRecipes: returns empty when repository has no entry")
     void findCached_returnsEmptyOnCacheMiss() {
         enableStore();
-        when(repository.findByContentHash("hash-miss"))
+        when(repository.findByUrlKey("hash-miss"))
                 .thenReturn(CompletableFuture.completedFuture(Optional.empty()));
 
         Optional<RecipeStoreService.CachedRecipes> result =
@@ -111,7 +114,7 @@ class RecipeStoreServiceTest {
                 .version(0L)
                 .build();
 
-        when(repository.findByContentHash("hash-valid"))
+        when(repository.findByUrlKey("hash-valid"))
                 .thenReturn(CompletableFuture.completedFuture(Optional.of(stored)));
 
         Optional<RecipeStoreService.CachedRecipes> result =
@@ -136,7 +139,7 @@ class RecipeStoreServiceTest {
                 .version(0L)
                 .build();
 
-        when(repository.findByContentHash("hash-invalid"))
+        when(repository.findByUrlKey("hash-invalid"))
                 .thenReturn(CompletableFuture.completedFuture(Optional.of(stored)));
 
         Optional<RecipeStoreService.CachedRecipes> result =
@@ -153,7 +156,7 @@ class RecipeStoreServiceTest {
         enableStore();
         CompletableFuture<Optional<StoredRecipe>> failedFuture = new CompletableFuture<>();
         failedFuture.completeExceptionally(new RuntimeException("Firestore error"));
-        when(repository.findByContentHash("hash-err")).thenReturn(failedFuture);
+        when(repository.findByUrlKey("hash-err")).thenReturn(failedFuture);
 
         Optional<RecipeStoreService.CachedRecipes> result =
                 recipeStoreService.findCachedRecipes("hash-err");
@@ -166,7 +169,7 @@ class RecipeStoreServiceTest {
     @Test
     @DisplayName("storeValidRecipes: skips when disabled")
     void storeValid_skipsWhenDisabled() {
-        recipeStoreService.storeValidRecipes("hash", "url", List.of(createTestRecipe("R")));
+        recipeStoreService.storeValidRecipes("hash", "url", List.of(createTestRecipe("R")), "fp", Instant.now());
 
         verify(repository, never()).save(any());
     }
@@ -179,7 +182,7 @@ class RecipeStoreServiceTest {
                 .thenReturn(CompletableFuture.completedFuture(null));
 
         recipeStoreService.storeValidRecipes("hash-store", "https://example.com",
-                List.of(createTestRecipe("Cake")));
+                List.of(createTestRecipe("Cake")), "fp", Instant.now());
 
         verify(repository).save(any(StoredRecipe.class));
     }
@@ -189,7 +192,7 @@ class RecipeStoreServiceTest {
     @Test
     @DisplayName("storeInvalidRecipe: skips when disabled")
     void storeInvalid_skipsWhenDisabled() {
-        recipeStoreService.storeInvalidRecipe("hash", "url");
+        recipeStoreService.storeInvalidRecipe("hash", "url", "fp", Instant.now());
 
         verify(repository, never()).save(any());
     }
@@ -201,7 +204,7 @@ class RecipeStoreServiceTest {
         when(repository.save(any(StoredRecipe.class)))
                 .thenReturn(CompletableFuture.completedFuture(null));
 
-        recipeStoreService.storeInvalidRecipe("hash-inv", "https://example.com");
+        recipeStoreService.storeInvalidRecipe("hash-inv", "https://example.com", "fp", Instant.now());
 
         verify(repository).save(any(StoredRecipe.class));
     }
@@ -246,7 +249,7 @@ class RecipeStoreServiceTest {
     void findCached_returnsEmptyOnTimeout() {
         enableStore();
         CompletableFuture<Optional<StoredRecipe>> neverCompletes = new CompletableFuture<>();
-        when(repository.findByContentHash("hash-timeout")).thenReturn(neverCompletes);
+        when(repository.findByUrlKey("hash-timeout")).thenReturn(neverCompletes);
 
         Optional<RecipeStoreService.CachedRecipes> result =
                 recipeStoreService.findCachedRecipes("hash-timeout");
@@ -255,14 +258,14 @@ class RecipeStoreServiceTest {
     }
 
     @Test
-    @DisplayName("storeRecipeWithHash: handles timeout gracefully")
+    @DisplayName("storeEntry: handles timeout gracefully")
     void storeRecipe_handlesTimeoutGracefully() {
         enableStore();
         CompletableFuture<Void> neverCompletes = new CompletableFuture<>();
         when(repository.save(any(StoredRecipe.class))).thenReturn(neverCompletes);
 
         recipeStoreService.storeValidRecipes("hash-timeout", "https://example.com",
-                List.of(createTestRecipe("Recipe")));
+                List.of(createTestRecipe("Recipe")), "fp", Instant.now());
 
         verify(repository).save(any(StoredRecipe.class));
     }
@@ -298,6 +301,117 @@ class RecipeStoreServiceTest {
 
         assertThat(cached.valid()).isFalse();
         assertThat(cached.recipes()).isEmpty();
+    }
+
+    // ---- page fingerprint and extractedAt -----------------------------------
+
+    private static final Instant NOW = Instant.parse("2026-12-08T12:00:00Z");
+    private static final Clock CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
+
+    @Test
+    @DisplayName("CachedRecipes.isFresh: less than three calendar months old (UTC)")
+    void cachedRecipes_isFreshBoundary() {
+        Instant threeMonthsAgo = Instant.parse("2026-09-08T12:00:00Z");
+
+        assertThat(RecipeStoreService.CachedRecipes.invalid(null, threeMonthsAgo.plusMillis(1)).isFresh(CLOCK)).isTrue();
+        assertThat(RecipeStoreService.CachedRecipes.invalid(null, threeMonthsAgo).isFresh(CLOCK)).isFalse();
+        assertThat(RecipeStoreService.CachedRecipes.invalid(null, threeMonthsAgo.minusSeconds(1)).isFresh(CLOCK)).isFalse();
+        assertThat(RecipeStoreService.CachedRecipes.invalid(null, null).isFresh(CLOCK)).isFalse();
+    }
+
+    @Test
+    @DisplayName("CachedRecipes.isFresh: calendar months, not 90 days")
+    void cachedRecipes_isFreshUsesCalendarMonths() {
+        // 2026-03-31 minus three months is 2025-12-31 (92 days earlier)
+        Clock endOfMarch = Clock.fixed(Instant.parse("2026-03-31T00:00:00Z"), ZoneOffset.UTC);
+
+        assertThat(RecipeStoreService.CachedRecipes.invalid(null, Instant.parse("2025-12-31T00:00:01Z"))
+                .isFresh(endOfMarch)).isTrue();
+        assertThat(RecipeStoreService.CachedRecipes.invalid(null, Instant.parse("2025-12-31T00:00:00Z"))
+                .isFresh(endOfMarch)).isFalse();
+    }
+
+    @Test
+    @DisplayName("CachedRecipes.matches: only an equal, non-null fingerprint matches")
+    void cachedRecipes_matches() {
+        assertThat(RecipeStoreService.CachedRecipes.invalid("fp", null).matches("fp")).isTrue();
+        assertThat(RecipeStoreService.CachedRecipes.invalid("fp", null).matches("other")).isFalse();
+        assertThat(RecipeStoreService.CachedRecipes.invalid(null, null).matches(null)).isFalse();
+    }
+
+    @Test
+    @DisplayName("findCachedRecipes: carries the entry's fingerprint and extractedAt")
+    void findCached_carriesFingerprintAndExtractedAt() {
+        enableStore();
+        Instant extractedAt = Instant.parse("2026-11-01T00:00:00Z");
+        StoredRecipe stored = StoredRecipe.builder()
+                .contentHash("key").isValid(false)
+                .pageFingerprint("fp-1").extractedAt(extractedAt)
+                .createdAt(Instant.parse("2026-01-01T00:00:00Z"))
+                .lastUpdatedAt(Instant.parse("2026-02-01T00:00:00Z"))
+                .build();
+        when(repository.findByUrlKey("key")).thenReturn(CompletableFuture.completedFuture(Optional.of(stored)));
+
+        RecipeStoreService.CachedRecipes cached = recipeStoreService.findCachedRecipes("key").orElseThrow();
+
+        assertThat(cached.pageFingerprint()).isEqualTo("fp-1");
+        assertThat(cached.extractedAt()).isEqualTo(extractedAt);
+    }
+
+    @Test
+    @DisplayName("findCachedRecipes: a legacy entry falls back to lastUpdatedAt, then createdAt")
+    void findCached_legacyEntryFallsBack() {
+        enableStore();
+        Instant created = Instant.parse("2026-01-01T00:00:00Z");
+        Instant updated = Instant.parse("2026-02-01T00:00:00Z");
+        StoredRecipe withUpdate = StoredRecipe.builder().contentHash("a").isValid(false)
+                .createdAt(created).lastUpdatedAt(updated).build();
+        StoredRecipe createdOnly = StoredRecipe.builder().contentHash("b").isValid(true).recipesJson("[]")
+                .createdAt(created).build();
+        StoredRecipe noDates = StoredRecipe.builder().contentHash("c").isValid(false).build();
+        when(repository.findByUrlKey("a")).thenReturn(CompletableFuture.completedFuture(Optional.of(withUpdate)));
+        when(repository.findByUrlKey("b")).thenReturn(CompletableFuture.completedFuture(Optional.of(createdOnly)));
+        when(repository.findByUrlKey("c")).thenReturn(CompletableFuture.completedFuture(Optional.of(noDates)));
+
+        assertThat(recipeStoreService.findCachedRecipes("a").orElseThrow().extractedAt()).isEqualTo(updated);
+        assertThat(recipeStoreService.findCachedRecipes("b").orElseThrow().extractedAt()).isEqualTo(created);
+        RecipeStoreService.CachedRecipes unknown = recipeStoreService.findCachedRecipes("c").orElseThrow();
+        assertThat(unknown.extractedAt()).isNull();
+        assertThat(unknown.pageFingerprint()).isNull();
+    }
+
+    @Test
+    @DisplayName("storeValidRecipes / storeInvalidRecipe: persist the fingerprint and extractedAt")
+    void store_persistsFingerprintAndExtractedAt() {
+        enableStore();
+        when(repository.save(any(StoredRecipe.class))).thenReturn(CompletableFuture.completedFuture(null));
+        ArgumentCaptor<StoredRecipe> saved = ArgumentCaptor.forClass(StoredRecipe.class);
+
+        recipeStoreService.storeValidRecipes("k1", "https://example.com/1", List.of(createTestRecipe("R")),
+                "fp-valid", NOW);
+        recipeStoreService.storeInvalidRecipe("k2", "https://example.com/2", "fp-invalid", NOW.minusSeconds(5));
+
+        verify(repository, org.mockito.Mockito.times(2)).save(saved.capture());
+        assertThat(saved.getAllValues().get(0).getPageFingerprint()).isEqualTo("fp-valid");
+        assertThat(saved.getAllValues().get(0).getExtractedAt()).isEqualTo(NOW);
+        assertThat(saved.getAllValues().get(0).getContentHash()).isEqualTo("k1");
+        assertThat(saved.getAllValues().get(1).getPageFingerprint()).isEqualTo("fp-invalid");
+        assertThat(saved.getAllValues().get(1).getExtractedAt()).isEqualTo(NOW.minusSeconds(5));
+        assertThat(saved.getAllValues().get(1).isValid()).isFalse();
+    }
+
+    @Test
+    @DisplayName("StoredRecipe.withUpdatedVersion keeps the fingerprint and extractedAt")
+    void storedRecipe_withUpdatedVersionKeepsNewFields() {
+        StoredRecipe stored = StoredRecipe.builder().contentHash("k").pageFingerprint("fp").extractedAt(NOW)
+                .version(1L).build();
+
+        StoredRecipe updated = stored.withUpdatedVersion();
+
+        assertThat(updated.getPageFingerprint()).isEqualTo("fp");
+        assertThat(updated.getExtractedAt()).isEqualTo(NOW);
+        assertThat(updated.effectiveExtractedAt()).isEqualTo(NOW);
+        assertThat(updated.getVersion()).isEqualTo(2L);
     }
 
     // ---- helpers ------------------------------------------------------------

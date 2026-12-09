@@ -16,7 +16,7 @@ import net.shamansoft.cookbook.html.HtmlExtractor;
 import net.shamansoft.cookbook.html.PageContent;
 import net.shamansoft.cookbook.html.strategy.Strategy;
 import net.shamansoft.cookbook.service.Compressor;
-import net.shamansoft.cookbook.service.ContentHashService;
+import net.shamansoft.cookbook.service.UrlKeyService;
 import net.shamansoft.cookbook.service.DriveService;
 import net.shamansoft.cookbook.service.RecipeStoreService;
 import net.shamansoft.cookbook.service.RecipeValidationService;
@@ -89,7 +89,7 @@ class RecipeControllerSBTest {
     private RecipeStoreService recipeStoreService;
 
     @MockitoBean
-    private ContentHashService contentHashService;
+    private UrlKeyService urlKeyService;
 
     @MockitoBean
     private UserProfileService userProfileService;
@@ -129,7 +129,7 @@ class RecipeControllerSBTest {
                 .thenReturn(Optional.empty());
 
         // Set up content hash service mock
-        when(contentHashService.generateContentHash(anyString()))
+        when(urlKeyService.generateUrlKey(anyString()))
                 .thenReturn("mock-hash");
 
         // Set up UserProfileService to fall back to header tokens

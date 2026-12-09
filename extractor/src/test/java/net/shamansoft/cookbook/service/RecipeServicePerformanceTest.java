@@ -57,7 +57,7 @@ class RecipeServicePerformanceTest {
                 .version(1L)
                 .build();
 
-        when(repository.findByContentHash(testHash)).thenReturn(CompletableFuture.completedFuture(Optional.of(cachedRecipe)));
+        when(repository.findByUrlKey(testHash)).thenReturn(CompletableFuture.completedFuture(Optional.of(cachedRecipe)));
 
         // When
         long startTime = System.currentTimeMillis();
@@ -74,7 +74,7 @@ class RecipeServicePerformanceTest {
     @DisplayName("Should handle cache miss within 100ms performance requirement")
     void shouldHandleCacheMissWithin100ms() {
         // Given
-        when(repository.findByContentHash(testHash)).thenReturn(CompletableFuture.completedFuture(Optional.empty()));
+        when(repository.findByUrlKey(testHash)).thenReturn(CompletableFuture.completedFuture(Optional.empty()));
 
         // When
         long startTime = System.currentTimeMillis();
@@ -101,7 +101,7 @@ class RecipeServicePerformanceTest {
                 .version(1L)
                 .build();
 
-        when(repository.findByContentHash(testHash)).thenReturn(CompletableFuture.completedFuture(Optional.of(cachedRecipe)));
+        when(repository.findByUrlKey(testHash)).thenReturn(CompletableFuture.completedFuture(Optional.of(cachedRecipe)));
 
         // When
         long startTime = System.currentTimeMillis();
@@ -128,7 +128,7 @@ class RecipeServicePerformanceTest {
                 .version(1L)
                 .build();
 
-        when(repository.findByContentHash(testHash)).thenReturn(CompletableFuture.completedFuture(Optional.of(cachedRecipe)));
+        when(repository.findByUrlKey(testHash)).thenReturn(CompletableFuture.completedFuture(Optional.of(cachedRecipe)));
 
         // When - Multiple sequential requests (since API is now synchronous)
         long startTime = System.currentTimeMillis();
@@ -156,7 +156,7 @@ class RecipeServicePerformanceTest {
 
         // When
         long startTime = System.currentTimeMillis();
-        service.storeRecipeWithHash(testHash, testUrl, testJson, true);
+        service.storeEntry(testHash, testUrl, testJson, true, "fp", Instant.now());
         long endTime = System.currentTimeMillis();
         long duration = endTime - startTime;
 
@@ -171,7 +171,7 @@ class RecipeServicePerformanceTest {
 
         // Create a future that never completes to simulate a slow operation
         CompletableFuture<Optional<StoredRecipe>> slowFuture = new CompletableFuture<>();
-        when(repository.findByContentHash(testHash)).thenReturn(slowFuture);
+        when(repository.findByUrlKey(testHash)).thenReturn(slowFuture);
 
         // When
         long startTime = System.currentTimeMillis();
@@ -190,7 +190,7 @@ class RecipeServicePerformanceTest {
     @DisplayName("Should not block main processing when cache operations fail")
     void shouldNotBlockMainProcessingWhenCacheOperationsFail() {
         // Given - Mock failing operations
-        when(repository.findByContentHash(testHash)).thenReturn(CompletableFuture.failedFuture(new RuntimeException("Simulated failure")));
+        when(repository.findByUrlKey(testHash)).thenReturn(CompletableFuture.failedFuture(new RuntimeException("Simulated failure")));
 
         // When
         long startTime = System.currentTimeMillis();

@@ -55,7 +55,7 @@ class RecipeServiceCreateRecipeTest {
     private static final String FILE_URL = "https://drive.google.com/file/d/file-id-123";
 
     @Mock
-    private ContentHashService contentHashService;
+    private UrlKeyService urlKeyService;
     @Mock
     private StorageProvider driveService;
     @Mock
@@ -78,6 +78,8 @@ class RecipeServiceCreateRecipeTest {
     private RecipeValidationService validationService;
     @Mock
     private GeminiRestTransformer geminiRestTransformer;
+    @Mock
+    private PageFingerprintService pageFingerprintService;
 
     private RecipeService recipeService;
     private StorageInfo mockStorageInfo;
@@ -87,11 +89,11 @@ class RecipeServiceCreateRecipeTest {
         org.mockito.Mockito.lenient()
                 .when(storageProviderResolver.resolve(any(net.shamansoft.cookbook.dto.StorageType.class)))
                 .thenReturn(driveService);
-        recipeService = new RecipeService(contentHashService, storageProviderResolver, storageService,
+        recipeService = new RecipeService(urlKeyService, storageProviderResolver, storageService,
                 recipeStoreService, recipeParser, recipeMapper, htmlExtractor,
                 compressor, transformer, validationService, geminiRestTransformer,
                 new RecipePostProcessor("1.0.0", java.time.Clock.systemUTC(), new RecipeAdjustmentService()),
-                java.time.Clock.systemUTC());
+                pageFingerprintService, java.time.Clock.systemUTC());
 
         mockStorageInfo = StorageInfo.builder()
                 .type(StorageType.GOOGLE_DRIVE)
@@ -109,7 +111,7 @@ class RecipeServiceCreateRecipeTest {
     void shouldCreateRecipeAndUploadToDrive() throws Exception {
         Recipe testRecipe = createTestRecipe();
         when(storageService.getStorageInfo(USER_ID)).thenReturn(mockStorageInfo);
-        when(contentHashService.generateContentHash(URL)).thenReturn(HASH);
+        when(urlKeyService.generateUrlKey(URL)).thenReturn(HASH);
         when(recipeStoreService.findCachedRecipes(HASH)).thenReturn(Optional.empty());
         when(htmlExtractor.extractHtml(URL, SOURCE_HTML)).thenReturn(EXTRACTED_HTML);
         when(transformer.transform(eq(EXTRACTED_HTML), anyString())).thenReturn(Transformer.Response.recipe(testRecipe));
@@ -125,7 +127,7 @@ class RecipeServiceCreateRecipeTest {
         assertThat(response.driveFileId()).isEqualTo(FILE_ID);
         assertThat(response.driveFileUrl()).isEqualTo(FILE_URL);
         verify(htmlExtractor).extractHtml(URL, SOURCE_HTML);
-        verify(recipeStoreService).storeValidRecipes(eq(HASH), eq(URL), any());
+        verify(recipeStoreService).storeValidRecipes(eq(HASH), eq(URL), any(), any(), any());
     }
 
     @Test
@@ -133,7 +135,7 @@ class RecipeServiceCreateRecipeTest {
     void shouldDecompressHtmlWhenBase64Compression() throws Exception {
         Recipe testRecipe = createTestRecipe();
         when(storageService.getStorageInfo(USER_ID)).thenReturn(mockStorageInfo);
-        when(contentHashService.generateContentHash(URL)).thenReturn(HASH);
+        when(urlKeyService.generateUrlKey(URL)).thenReturn(HASH);
         when(recipeStoreService.findCachedRecipes(HASH)).thenReturn(Optional.empty());
         when(compressor.decompress(SOURCE_HTML)).thenReturn(EXTRACTED_HTML);
         when(htmlExtractor.extractHtml(URL, EXTRACTED_HTML)).thenReturn(EXTRACTED_HTML);
@@ -155,7 +157,7 @@ class RecipeServiceCreateRecipeTest {
     void shouldTreatNullCompressionAsNone() throws Exception {
         Recipe testRecipe = createTestRecipe();
         when(storageService.getStorageInfo(USER_ID)).thenReturn(mockStorageInfo);
-        when(contentHashService.generateContentHash(URL)).thenReturn(HASH);
+        when(urlKeyService.generateUrlKey(URL)).thenReturn(HASH);
         when(recipeStoreService.findCachedRecipes(HASH)).thenReturn(Optional.empty());
         when(htmlExtractor.extractHtml(URL, SOURCE_HTML)).thenReturn(EXTRACTED_HTML);
         when(transformer.transform(eq(EXTRACTED_HTML), anyString())).thenReturn(Transformer.Response.recipe(testRecipe));
@@ -175,7 +177,7 @@ class RecipeServiceCreateRecipeTest {
     void shouldFallBackToUrlFetchWhenDecompressionFails() throws Exception {
         Recipe testRecipe = createTestRecipe();
         when(storageService.getStorageInfo(USER_ID)).thenReturn(mockStorageInfo);
-        when(contentHashService.generateContentHash(URL)).thenReturn(HASH);
+        when(urlKeyService.generateUrlKey(URL)).thenReturn(HASH);
         when(recipeStoreService.findCachedRecipes(HASH)).thenReturn(Optional.empty());
         when(compressor.decompress(SOURCE_HTML)).thenThrow(new IOException("bad base64"));
         // decompression fails → null passed to htmlExtractor → fetches from URL
@@ -198,7 +200,7 @@ class RecipeServiceCreateRecipeTest {
         Recipe testRecipe = createTestRecipe();
         String markdown = "# Recipe\n\n* 1 cup flour";
         when(storageService.getStorageInfo(USER_ID)).thenReturn(mockStorageInfo);
-        when(contentHashService.generateContentHash(URL)).thenReturn(HASH);
+        when(urlKeyService.generateUrlKey(URL)).thenReturn(HASH);
         when(recipeStoreService.findCachedRecipes(HASH)).thenReturn(Optional.empty());
         when(htmlExtractor.fetchWithFallback(URL)).thenReturn(PageContent.markdown(markdown));
         when(transformer.transformMarkdown(markdown, URL)).thenReturn(Transformer.Response.recipe(testRecipe));
@@ -212,7 +214,7 @@ class RecipeServiceCreateRecipeTest {
         assertThat(response.isRecipe()).isTrue();
         assertThat(response.driveFileId()).isEqualTo(FILE_ID);
         verify(transformer, never()).transform(anyString(), anyString());
-        verify(recipeStoreService).storeValidRecipes(HASH, URL, List.of(testRecipe));
+        verify(recipeStoreService).storeValidRecipes(eq(HASH), eq(URL), eq(List.of(testRecipe)), any(), any());
         verify(htmlExtractor, never()).extractHtml(any(), any());
     }
 
@@ -221,7 +223,7 @@ class RecipeServiceCreateRecipeTest {
     void createRecipeFromUrl_usesHtmlTransformForHtml() throws Exception {
         Recipe testRecipe = createTestRecipe();
         when(storageService.getStorageInfo(USER_ID)).thenReturn(mockStorageInfo);
-        when(contentHashService.generateContentHash(URL)).thenReturn(HASH);
+        when(urlKeyService.generateUrlKey(URL)).thenReturn(HASH);
         when(recipeStoreService.findCachedRecipes(HASH)).thenReturn(Optional.empty());
         when(htmlExtractor.fetchWithFallback(URL)).thenReturn(PageContent.html(EXTRACTED_HTML));
         when(transformer.transform(EXTRACTED_HTML, URL)).thenReturn(Transformer.Response.recipe(testRecipe));
@@ -240,7 +242,7 @@ class RecipeServiceCreateRecipeTest {
     @DisplayName("createRecipeFromUrl: not-a-recipe verdict on markdown content is not cached")
     void createRecipeFromUrl_doesNotCacheMarkdownNonRecipe() throws Exception {
         when(storageService.getStorageInfo(USER_ID)).thenReturn(mockStorageInfo);
-        when(contentHashService.generateContentHash(URL)).thenReturn(HASH);
+        when(urlKeyService.generateUrlKey(URL)).thenReturn(HASH);
         when(recipeStoreService.findCachedRecipes(HASH)).thenReturn(Optional.empty());
         when(htmlExtractor.fetchWithFallback(URL)).thenReturn(PageContent.markdown("# Just a moment..."));
         when(transformer.transformMarkdown(anyString(), anyString())).thenReturn(Transformer.Response.notRecipe());
@@ -248,16 +250,16 @@ class RecipeServiceCreateRecipeTest {
         RecipeResponse response = recipeService.createRecipeFromUrl(USER_ID, URL, TITLE);
 
         assertThat(response.isRecipe()).isFalse();
-        verify(recipeStoreService, never()).storeInvalidRecipe(any(), any());
+        verify(recipeStoreService, never()).storeInvalidRecipe(any(), any(), any(), any());
     }
 
     @Test
     @DisplayName("createRecipeFromUrl: cache hit skips fetching")
     void createRecipeFromUrl_cacheHitSkipsFetch() throws Exception {
         when(storageService.getStorageInfo(USER_ID)).thenReturn(mockStorageInfo);
-        when(contentHashService.generateContentHash(URL)).thenReturn(HASH);
+        when(urlKeyService.generateUrlKey(URL)).thenReturn(HASH);
         when(recipeStoreService.findCachedRecipes(HASH))
-                .thenReturn(Optional.of(new RecipeStoreService.CachedRecipes(false, List.of())));
+                .thenReturn(Optional.of(RecipeStoreService.CachedRecipes.invalid(null, Instant.now())));
 
         RecipeResponse response = recipeService.createRecipeFromUrl(USER_ID, URL, TITLE);
 
@@ -269,7 +271,7 @@ class RecipeServiceCreateRecipeTest {
     @DisplayName("Should skip Drive upload when content is not a recipe")
     void shouldSkipDriveWhenNotRecipe() throws IOException {
         when(storageService.getStorageInfo(USER_ID)).thenReturn(mockStorageInfo);
-        when(contentHashService.generateContentHash(URL)).thenReturn(HASH);
+        when(urlKeyService.generateUrlKey(URL)).thenReturn(HASH);
         when(recipeStoreService.findCachedRecipes(HASH)).thenReturn(Optional.empty());
         when(htmlExtractor.extractHtml(URL, SOURCE_HTML)).thenReturn(EXTRACTED_HTML);
         when(transformer.transform(eq(EXTRACTED_HTML), anyString())).thenReturn(Transformer.Response.notRecipe());
@@ -278,7 +280,7 @@ class RecipeServiceCreateRecipeTest {
 
         assertThat(response.isRecipe()).isFalse();
         assertThat(response.driveFileId()).isNull();
-        verify(recipeStoreService).storeInvalidRecipe(HASH, URL);
+        verify(recipeStoreService).storeInvalidRecipe(eq(HASH), eq(URL), any(), any());
         verify(driveService, never()).uploadRecipeYaml(any(), any(), any(), any(), any());
     }
 
@@ -286,7 +288,7 @@ class RecipeServiceCreateRecipeTest {
     @DisplayName("Does not cache a not-a-recipe verdict that only the Jev page screen made")
     void doesNotCacheScreenVerdict() throws IOException {
         when(storageService.getStorageInfo(USER_ID)).thenReturn(mockStorageInfo);
-        when(contentHashService.generateContentHash(URL)).thenReturn(HASH);
+        when(urlKeyService.generateUrlKey(URL)).thenReturn(HASH);
         when(recipeStoreService.findCachedRecipes(HASH)).thenReturn(Optional.empty());
         when(htmlExtractor.extractHtml(URL, SOURCE_HTML)).thenReturn(EXTRACTED_HTML);
         when(transformer.transform(eq(EXTRACTED_HTML), anyString()))
@@ -295,7 +297,7 @@ class RecipeServiceCreateRecipeTest {
         RecipeResponse response = recipeService.createRecipe(USER_ID, URL, SOURCE_HTML, Compression.NONE, TITLE);
 
         assertThat(response.isRecipe()).isFalse();
-        verify(recipeStoreService, never()).storeInvalidRecipe(any(), any());
+        verify(recipeStoreService, never()).storeInvalidRecipe(any(), any(), any(), any());
     }
 
     @Test
@@ -303,9 +305,11 @@ class RecipeServiceCreateRecipeTest {
     void shouldUseCachedResult() throws Exception {
         Recipe testRecipe = createTestRecipe();
         when(storageService.getStorageInfo(USER_ID)).thenReturn(mockStorageInfo);
-        when(contentHashService.generateContentHash(URL)).thenReturn(HASH);
+        when(urlKeyService.generateUrlKey(URL)).thenReturn(HASH);
         when(recipeStoreService.findCachedRecipes(HASH))
-                .thenReturn(Optional.of(RecipeStoreService.CachedRecipes.valid(List.of(testRecipe))));
+                .thenReturn(Optional.of(RecipeStoreService.CachedRecipes.valid(List.of(testRecipe), "fp-1", null)));
+        when(htmlExtractor.extractHtml(URL, SOURCE_HTML)).thenReturn(EXTRACTED_HTML);
+        when(pageFingerprintService.fingerprint(PageContent.html(EXTRACTED_HTML))).thenReturn("fp-1");
         when(validationService.toYaml(any(Recipe.class))).thenReturn(YAML);
         when(driveService.resolveFileName(any(), any(), eq(TITLE), any())).thenReturn(FILE_NAME);
         when(driveService.uploadRecipeYaml(eq(ACCESS_TOKEN), eq(FOLDER_ID), eq(FILE_NAME), eq(YAML), any()))
@@ -315,7 +319,6 @@ class RecipeServiceCreateRecipeTest {
 
         assertThat(response.isRecipe()).isTrue();
         assertThat(response.driveFileUrl()).isEqualTo(FILE_URL);
-        verify(htmlExtractor, never()).extractHtml(any(), any());
         verify(transformer, never()).transform(anyString(), anyString());
     }
 
@@ -336,7 +339,7 @@ class RecipeServiceCreateRecipeTest {
     @DisplayName("Should propagate IOException from HtmlExtractor")
     void shouldPropagateHtmlExtractorException() throws IOException {
         when(storageService.getStorageInfo(USER_ID)).thenReturn(mockStorageInfo);
-        when(contentHashService.generateContentHash(URL)).thenReturn(HASH);
+        when(urlKeyService.generateUrlKey(URL)).thenReturn(HASH);
         when(recipeStoreService.findCachedRecipes(HASH)).thenReturn(Optional.empty());
         when(htmlExtractor.extractHtml(URL, SOURCE_HTML))
                 .thenThrow(new IOException("Failed to extract HTML"));
@@ -352,7 +355,7 @@ class RecipeServiceCreateRecipeTest {
     @DisplayName("Should propagate RuntimeException from Transformer")
     void shouldPropagateTransformerException() throws IOException {
         when(storageService.getStorageInfo(USER_ID)).thenReturn(mockStorageInfo);
-        when(contentHashService.generateContentHash(URL)).thenReturn(HASH);
+        when(urlKeyService.generateUrlKey(URL)).thenReturn(HASH);
         when(recipeStoreService.findCachedRecipes(HASH)).thenReturn(Optional.empty());
         when(htmlExtractor.extractHtml(URL, SOURCE_HTML)).thenReturn(EXTRACTED_HTML);
         when(transformer.transform(eq(EXTRACTED_HTML), anyString()))
@@ -370,7 +373,7 @@ class RecipeServiceCreateRecipeTest {
     void shouldPropagateDriveUploadException() throws Exception {
         Recipe testRecipe = createTestRecipe();
         when(storageService.getStorageInfo(USER_ID)).thenReturn(mockStorageInfo);
-        when(contentHashService.generateContentHash(URL)).thenReturn(HASH);
+        when(urlKeyService.generateUrlKey(URL)).thenReturn(HASH);
         when(recipeStoreService.findCachedRecipes(HASH)).thenReturn(Optional.empty());
         when(htmlExtractor.extractHtml(URL, SOURCE_HTML)).thenReturn(EXTRACTED_HTML);
         when(transformer.transform(eq(EXTRACTED_HTML), anyString())).thenReturn(Transformer.Response.recipe(testRecipe));
@@ -388,9 +391,11 @@ class RecipeServiceCreateRecipeTest {
     @DisplayName("Should handle cached invalid recipe")
     void shouldHandleCachedInvalidRecipe() throws IOException {
         when(storageService.getStorageInfo(USER_ID)).thenReturn(mockStorageInfo);
-        when(contentHashService.generateContentHash(URL)).thenReturn(HASH);
+        when(urlKeyService.generateUrlKey(URL)).thenReturn(HASH);
         when(recipeStoreService.findCachedRecipes(HASH))
-                .thenReturn(Optional.of(RecipeStoreService.CachedRecipes.invalid()));
+                .thenReturn(Optional.of(RecipeStoreService.CachedRecipes.invalid("fp-1", null)));
+        when(htmlExtractor.extractHtml(URL, SOURCE_HTML)).thenReturn(EXTRACTED_HTML);
+        when(pageFingerprintService.fingerprint(PageContent.html(EXTRACTED_HTML))).thenReturn("fp-1");
 
         RecipeResponse response = recipeService.createRecipe(USER_ID, URL, SOURCE_HTML, Compression.NONE, TITLE);
 

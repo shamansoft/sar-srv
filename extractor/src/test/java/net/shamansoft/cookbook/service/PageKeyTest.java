@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class PageKeyTest {
-    private final ContentHashService urls = new ContentHashService();
+    private final UrlKeyService urls = new UrlKeyService();
 
     @Test
     void urlKeyIgnoresTrackingParametersFragmentAndHostCase() {
@@ -20,7 +20,7 @@ class PageKeyTest {
     @Test
     void urlKeyDiffersFromTheExtractionCacheKey() {
         String url = "https://example.com/pie";
-        assertThat(PageKey.forUrl(urls, url)).isNotEqualTo(urls.generateContentHash(url));
+        assertThat(PageKey.forUrl(urls, url)).isNotEqualTo(urls.generateUrlKey(url));
     }
 
     @Test

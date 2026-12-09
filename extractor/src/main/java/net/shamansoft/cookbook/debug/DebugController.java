@@ -4,9 +4,11 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.shamansoft.cookbook.html.HtmlCleaner;
 import net.shamansoft.cookbook.html.HtmlExtractor;
+import net.shamansoft.cookbook.html.PageContent;
 import net.shamansoft.cookbook.html.strategy.Strategy;
-import net.shamansoft.cookbook.service.ContentHashService;
+import net.shamansoft.cookbook.service.UrlKeyService;
 import net.shamansoft.cookbook.service.DumpService;
+import net.shamansoft.cookbook.service.PageFingerprintService;
 import net.shamansoft.cookbook.service.RecipeParser;
 import net.shamansoft.cookbook.service.RecipeStoreService;
 import net.shamansoft.cookbook.service.RecipeValidationService;
@@ -30,6 +32,8 @@ import org.springframework.web.bind.annotation.RestController;
 import net.shamansoft.cookbook.security.CorrelationFilter;
 
 import java.io.IOException;
+import java.time.Clock;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -60,11 +64,13 @@ public class DebugController {
     private final HtmlCleaner htmlPreprocessor;
     private final Transformer transformer;
     private final RecipeValidationService validationService;
-    private final ContentHashService contentHashService;
+    private final UrlKeyService urlKeyService;
     private final RecipeStoreService recipeStoreService;
     private final RecipeParser recipeParser;
     private final GeminiRestTransformer geminiRestTransformer;
     private final RecipeService recipeService;
+    private final PageFingerprintService pageFingerprintService;
+    private final Clock clock;
 
     @Value("${cookbook.gemini.model}")
     private String defaultGeminiModel;
@@ -161,28 +167,39 @@ public class DebugController {
         try {
             // Step 1: Check cache (unless skipCache=true)
             String url = request.hasUrl() ? request.url() : "text-input";
-            String contentHash = contentHashService.generateContentHash(url);
+            String urlKey = urlKeyService.generateUrlKey(url);
             boolean cacheHit = false;
             Transformer.Response transformResponse = null;
 
             if (request.isVerbose()) {
-                metadataBuilder.contentHash(contentHash);
+                metadataBuilder.contentHash(urlKey);
             }
 
+            // Same cache rules as RecipeService: provided text must match the entry's page fingerprint; a URL-only
+            // request reuses an entry younger than three months, otherwise it loads the page and compares.
+            String htmlContent = null;
+            String pageFingerprint = null;
             if (!effectiveSkipCache) {
-                Optional<RecipeStoreService.CachedRecipes> cached = recipeStoreService.findCachedRecipes(contentHash);
+                Optional<RecipeStoreService.CachedRecipes> cached = recipeStoreService.findCachedRecipes(urlKey);
                 if (cached.isPresent()) {
-                    cacheHit = true;
                     RecipeStoreService.CachedRecipes hit = cached.get();
-                    log.info("✅ Cache HIT for hash: {}", contentHash);
-
-                    if (hit.valid()) {
-                        List<Recipe> recipes = hit.recipes();
-                        transformResponse = recipes.size() == 1
-                                ? Transformer.Response.recipe(recipes.get(0))
-                                : Transformer.Response.recipes(recipes);
-                    } else {
-                        transformResponse = Transformer.Response.notRecipe();
+                    boolean reuse = !request.hasText() && hit.isFresh(clock);
+                    if (!reuse) {
+                        htmlContent = extractHtml(request);
+                        pageFingerprint = pageFingerprintService.fingerprint(PageContent.html(htmlContent));
+                        reuse = hit.matches(pageFingerprint);
+                    }
+                    if (reuse) {
+                        cacheHit = true;
+                        log.info("✅ Cache HIT for URL key: {}", urlKey);
+                        if (hit.valid()) {
+                            List<Recipe> recipes = hit.recipes();
+                            transformResponse = recipes.size() == 1
+                                    ? Transformer.Response.recipe(recipes.get(0))
+                                    : Transformer.Response.recipes(recipes);
+                        } else {
+                            transformResponse = Transformer.Response.notRecipe();
+                        }
                     }
                 }
             }
@@ -195,8 +212,11 @@ public class DebugController {
             if (transformResponse == null) {
                 long transformStart = System.currentTimeMillis();
 
-                // 2a. Extract HTML
-                String htmlContent = extractHtml(request);
+                // 2a. Extract HTML (already loaded when a cache entry was checked against the page)
+                if (htmlContent == null) {
+                    htmlContent = extractHtml(request);
+                }
+                Instant extractedAt = clock.instant();
                 int originalHtmlSize = htmlContent.length();
 
                 // Dump raw HTML if flag enabled
@@ -287,12 +307,16 @@ public class DebugController {
 
                 // 2d. Cache result (unless skipCache=true, or generation overrides were used)
                 if (!effectiveSkipCache) {
+                    if (pageFingerprint == null) {
+                        pageFingerprint = pageFingerprintService.fingerprint(PageContent.html(htmlContent));
+                    }
                     if (transformResponse.isRecipe()) {
-                        recipeStoreService.storeValidRecipes(contentHash, url, transformResponse.recipes());
-                        log.info("Cached {} recipe(s) - Hash: {}", transformResponse.recipes().size(), contentHash);
+                        recipeStoreService.storeValidRecipes(urlKey, url, transformResponse.recipes(),
+                                pageFingerprint, extractedAt);
+                        log.info("Cached {} recipe(s) - URL key: {}", transformResponse.recipes().size(), urlKey);
                     } else if (transformResponse.cacheable()) {
-                        recipeStoreService.storeInvalidRecipe(contentHash, url);
-                        log.info("Cached invalid recipe - Hash: {}", contentHash);
+                        recipeStoreService.storeInvalidRecipe(urlKey, url, pageFingerprint, extractedAt);
+                        log.info("Cached invalid recipe - URL key: {}", urlKey);
                     }
                 }
             }

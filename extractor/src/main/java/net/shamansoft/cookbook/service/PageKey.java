@@ -9,7 +9,7 @@ import java.util.regex.Pattern;
 
 /**
  * Identity of a saved page: a SHA-256 hex digest that billing reservations and storage lookups key on.
- * A URL save hashes the source URL after {@link ContentHashService} normalization; input without a URL
+ * A URL save hashes the source URL after {@link UrlKeyService} normalization; input without a URL
  * hashes the submitted text. The digests are domain-separated, so a page key never equals the
  * extraction cache's URL hash.
  */
@@ -23,7 +23,7 @@ public final class PageKey {
     private PageKey() {
     }
 
-    public static String forUrl(ContentHashService urls, String url) {
+    public static String forUrl(UrlKeyService urls, String url) {
         if (url == null || url.isBlank()) {
             throw new IllegalArgumentException("URL cannot be null or empty");
         }
