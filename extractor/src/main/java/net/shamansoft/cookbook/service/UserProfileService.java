@@ -62,16 +62,16 @@ public class UserProfileService {
                 System.currentTimeMillis() / 1000 + expiresIn, 0
         );
 
+        Timestamp now = Timestamp.now();
+        Map<String, Object> updates = Map.of(
+                "googleOAuthToken", encryptedAccess,
+                "googleRefreshToken", encryptedRefresh,
+                "tokenExpiresAt", expiresAt,
+                "updatedAt", now);
         Optional<UserProfile> existingProfile = userProfileRepository.findByUserId(userId).join();
 
         if (existingProfile.isPresent()) {
             // Update existing profile
-            Map<String, Object> updates = new HashMap<>();
-            updates.put("googleOAuthToken", encryptedAccess);
-            updates.put("googleRefreshToken", encryptedRefresh);
-            updates.put("tokenExpiresAt", expiresAt);
-            updates.put("updatedAt", Timestamp.now());
-
             userProfileRepository.update(userId, updates).join();
             log.info("Updated OAuth tokens in existing profile");
         } else {
@@ -81,12 +81,12 @@ public class UserProfileService {
                     .googleOAuthToken(encryptedAccess)
                     .googleRefreshToken(encryptedRefresh)
                     .tokenExpiresAt(expiresAt)
-                    .createdAt(Timestamp.now())
-                    .updatedAt(Timestamp.now())
+                    .createdAt(now)
+                    .updatedAt(now)
                     .build();
 
-            userProfileRepository.save(newProfile).join();
-            log.info("Created new profile with OAuth tokens");
+            userProfileRepository.updateOrCreate(userId, updates, newProfile).join();
+            log.info("Stored OAuth tokens for user profile");
         }
     }
 
@@ -192,48 +192,43 @@ public class UserProfileService {
     /**
      * Update user profile with provided fields.
      * Creates profile if it doesn't exist.
+     * <p>
+     * An existing profile is patched in place: only email (when provided), displayName (when provided)
+     * and updatedAt are written. Server-owned fields (tier, credits, storage, OAuth tokens, createdAt)
+     * are never rewritten, so legacy entitlements and concurrent storage/token updates survive.
+     * Creation is atomic and never overwrites a profile created concurrently by another writer.
      *
      * @param userId      Firebase UID
      * @param email       User email (from OAuth token)
      * @param displayName Display name to update (optional)
      * @param emailUpdate Email to update (optional)
-     * @return Updated UserProfile
+     * @return Profile as stored after the update
      */
     public UserProfile updateProfile(String userId, String email, String displayName, String emailUpdate) {
 
         log.info("Updating profile for user: {}", userId);
 
-        Optional<UserProfile> existingProfile = userProfileRepository.findByUserId(userId).join();
+        Timestamp now = Timestamp.now();
 
-        if (existingProfile.isPresent()) {
-            // Update existing profile
-            UserProfile current = existingProfile.get();
-
-            // Build updated profile with new values
-
-            return userProfileRepository.save(UserProfile.builder()
-                            .userId(current.userId())
-                            .uid(current.uid())
-                            .email(emailUpdate != null ? emailUpdate : current.email())
-                            .displayName(displayName != null ? displayName : current.displayName())
-                            .createdAt(current.createdAt())
-                            .updatedAt(Timestamp.now())
-                            .googleOAuthToken(current.googleOAuthToken())
-                            .googleRefreshToken(current.googleRefreshToken())
-                            .tokenExpiresAt(current.tokenExpiresAt())
-                            .storage(current.storage())
-                            .build())
-                    .join();
-        } else {
-            // Create new profile
-            log.info("Creating new profile for user: {}", userId);
-            return userProfileRepository.save(UserProfile.builder()
-                    .userId(userId)
-                    .email(emailUpdate != null ? emailUpdate : email)
-                    .displayName(displayName)
-                    .createdAt(Timestamp.now())
-                    .updatedAt(Timestamp.now())
-                    .build()).join();
+        // Client-editable fields only; anything else on the document is left untouched.
+        Map<String, Object> updates = new HashMap<>();
+        if (emailUpdate != null) {
+            updates.put("email", emailUpdate);
         }
+        if (displayName != null) {
+            updates.put("displayName", displayName);
+        }
+        updates.put("updatedAt", now);
+
+        // Used only when no profile exists yet (same shape as before: no tier, zero credits).
+        UserProfile initialProfile = UserProfile.builder()
+                .userId(userId)
+                .email(emailUpdate != null ? emailUpdate : email)
+                .displayName(displayName)
+                .createdAt(now)
+                .updatedAt(now)
+                .build();
+
+        return userProfileRepository.updateOrCreate(userId, updates, initialProfile).join();
     }
 }

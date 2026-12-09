@@ -232,38 +232,6 @@ class FirestoreEntitlementRepositoryTest {
         assertThat(result).isEqualTo(OptionalInt.empty());
     }
 
-    // ---- updateTierAndCredits ----
-
-    @SuppressWarnings("unchecked")
-    @Test
-    void updateTierAndCredits_writesCorrectFields() throws Exception {
-        when(firestore.collection("users")).thenReturn(usersCollection);
-        when(usersCollection.document(USER_ID)).thenReturn(userDocRef);
-        when(userDocRef.update(any(Map.class))).thenReturn(ApiFutures.immediateFuture(writeResult));
-
-        repository.updateTierAndCredits(USER_ID, UserTier.PRO, 10).get(2, TimeUnit.SECONDS);
-
-        ArgumentCaptor<Map> captor = ArgumentCaptor.forClass(Map.class);
-        verify(userDocRef).update(captor.capture());
-        assertThat(captor.getValue()).containsEntry("tier", "PRO");
-        assertThat(captor.getValue()).containsEntry("credits", 10);
-    }
-
-    @SuppressWarnings("unchecked")
-    @Test
-    void updateTierAndCredits_freeZeroCredits_writesFields() throws Exception {
-        when(firestore.collection("users")).thenReturn(usersCollection);
-        when(usersCollection.document(USER_ID)).thenReturn(userDocRef);
-        when(userDocRef.update(any(Map.class))).thenReturn(ApiFutures.immediateFuture(writeResult));
-
-        repository.updateTierAndCredits(USER_ID, UserTier.FREE, 0).get(2, TimeUnit.SECONDS);
-
-        ArgumentCaptor<Map> captor = ArgumentCaptor.forClass(Map.class);
-        verify(userDocRef).update(captor.capture());
-        assertThat(captor.getValue()).containsEntry("tier", "FREE");
-        assertThat(captor.getValue()).containsEntry("credits", 0);
-    }
-
     // ---- helpers ----
 
     @SuppressWarnings("unchecked")

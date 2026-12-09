@@ -101,6 +101,46 @@ public class FirestoreUserProfileRepository implements UserProfileRepository {
     }
 
     @Override
+    public CompletableFuture<UserProfile> updateOrCreate(String userId, Map<String, Object> updates,
+                                                         UserProfile initialProfile) {
+        log.debug("Updating or creating user profile for userId: {} with {} fields", userId, updates.size());
+
+        DocumentReference docRef = firestore.collection(COLLECTION_NAME).document(userId);
+        Map<String, Object> initialData = initialProfile.toMap();
+
+        return CompletableFuture.supplyAsync(() -> {
+            try {
+                // Read and write in one transaction: a concurrent create/update of the same document
+                // makes Firestore retry the callback, so we never blind-overwrite an existing profile.
+                boolean created = firestore.runTransaction(tx -> {
+                    DocumentSnapshot snapshot = tx.get(docRef).get();
+                    if (snapshot.exists()) {
+                        tx.update(docRef, updates);
+                        return false;
+                    }
+                    tx.create(docRef, initialData);
+                    return true;
+                }).get();
+
+                if (created) {
+                    log.debug("Created user profile for userId: {}", userId);
+                    return initialProfile;
+                }
+
+                UserProfile stored = transformer.documentToUserProfile(docRef.get().get());
+                log.debug("Updated user profile for userId: {}", userId);
+                return stored;
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new CompletionException("Interrupted while updating user profile", e);
+            } catch (Exception e) {
+                log.error("Error updating or creating user profile for userId {}: {}", userId, e.getMessage(), e);
+                throw new CompletionException("Failed to update or create user profile", e);
+            }
+        }, executor);
+    }
+
+    @Override
     public CompletableFuture<Boolean> existsByUserId(String userId) {
         DocumentReference docRef = firestore.collection(COLLECTION_NAME).document(userId);
         ApiFuture<DocumentSnapshot> future = docRef.get();

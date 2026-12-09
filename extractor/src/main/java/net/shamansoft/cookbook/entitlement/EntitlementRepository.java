@@ -34,13 +34,4 @@ public interface EntitlementRepository {
      */
     CompletableFuture<OptionalInt> deductCredit(String userId);
 
-    /**
-     * Admin: set tier and/or credits on users/{userId}.
-     *
-     * @param userId  the user identifier
-     * @param tier    the new tier to set
-     * @param credits the new credit balance
-     * @return CompletableFuture that completes when update is done
-     */
-    CompletableFuture<Void> updateTierAndCredits(String userId, UserTier tier, int credits);
 }
