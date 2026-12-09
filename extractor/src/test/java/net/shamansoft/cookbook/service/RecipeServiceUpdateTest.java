@@ -66,6 +66,7 @@ class RecipeServiceUpdateTest {
     private StorageService storageService;
     private ContentHashService contentHashService;
     private RecipeStoreService recipeStoreService;
+    private StorageProviderResolver resolver;
     private RecipeService service;
     private final RecipeParser parser = new RecipeParser();
 
@@ -73,7 +74,7 @@ class RecipeServiceUpdateTest {
     void setUp() {
         provider = mock(StorageProvider.class);
         storageService = mock(StorageService.class);
-        StorageProviderResolver resolver = mock(StorageProviderResolver.class);
+        resolver = mock(StorageProviderResolver.class);
         when(resolver.resolve(any(StorageType.class))).thenReturn(provider);
         when(storageService.getStorageInfo(USER_ID)).thenReturn(StorageInfo.builder()
                 .type(StorageType.GOOGLE_DRIVE)
@@ -87,11 +88,15 @@ class RecipeServiceUpdateTest {
 
         contentHashService = mock(ContentHashService.class);
         recipeStoreService = mock(RecipeStoreService.class);
-        service = new RecipeService(contentHashService, resolver, storageService,
+        service = newService(Clock.systemUTC());
+    }
+
+    private RecipeService newService(Clock clock) {
+        return new RecipeService(contentHashService, resolver, storageService,
                 recipeStoreService, parser, new RecipeMapper(), mock(HtmlExtractor.class),
                 mock(Compressor.class), mock(Transformer.class), new RecipeValidationService(),
                 mock(GeminiRestTransformer.class),
-                new RecipePostProcessor("1.0.0", Clock.systemUTC(), new RecipeAdjustmentService()));
+                new RecipePostProcessor("1.0.0", Clock.systemUTC(), new RecipeAdjustmentService()), clock);
     }
 
     private String writtenYaml() {
@@ -360,7 +365,7 @@ class RecipeServiceUpdateTest {
     void createRecipe_cacheHitWritesTheCacheEntryTimeAndSourceHash() throws Exception {
         Instant cachedAt = Instant.parse("2026-11-01T08:30:00.123Z");
         stubPageSave(new RecipeStoreService.CachedRecipes(true, List.of(extracted()), cachedAt));
-        service.clock = Clock.fixed(Instant.parse("2026-12-08T00:00:00Z"), java.time.ZoneOffset.UTC);
+        service = newService(Clock.fixed(Instant.parse("2026-12-08T00:00:00Z"), java.time.ZoneOffset.UTC));
 
         service.createRecipe(USER_ID, PANCAKES_URL, null, null, null);
 
@@ -376,7 +381,7 @@ class RecipeServiceUpdateTest {
         when(provider.findRecipeYaml(TOKEN, "folder", "pancakes.yaml")).thenReturn(Optional.of(
                 STORED_YAML.replace("  tags:", "  date_created: \"2025-03-04\"\n  tags:")
                         + "user_notes: \"Less sugar\"\n"));
-        service.clock = Clock.fixed(Instant.parse("2026-12-08T09:10:11.999Z"), java.time.ZoneOffset.UTC);
+        service = newService(Clock.fixed(Instant.parse("2026-12-08T09:10:11.999Z"), java.time.ZoneOffset.UTC));
 
         service.createRecipe(USER_ID, PANCAKES_URL, null, null, null);
 

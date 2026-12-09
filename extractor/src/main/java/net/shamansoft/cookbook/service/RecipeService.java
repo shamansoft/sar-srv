@@ -63,9 +63,8 @@ public class RecipeService {
     private final RecipeValidationService validationService;
     private final GeminiRestTransformer geminiRestTransformer;
     private final RecipePostProcessor postProcessor;
-
-    /** Source of {@code extracted_at} for fresh extractions; replaceable in tests. */
-    Clock clock = Clock.systemUTC();
+    /** Source of {@code extracted_at} for fresh extractions. */
+    private final Clock clock;
 
     public RecipeResponse createRecipe(String userId, String url, String sourceHtml, Compression compression, String title) throws IOException {
         return extractAndStore(userId, url, title, () -> {
