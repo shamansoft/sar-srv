@@ -59,7 +59,7 @@ class RecipeServiceTest {
         // validation service serializes object to YAML
         when(validationService.toYaml(any(Recipe.class))).thenReturn("title: x\ningredients: []\n");
 
-        when(driveService.generateFileName(anyString(), any())).thenReturn("file.yaml");
+        when(driveService.resolveFileName(any(), any(), anyString(), any())).thenReturn("file.yaml");
         DriveService.UploadResult uploadResult = new DriveService.UploadResult("id1", "https://drive/file");
         when(driveService.uploadRecipeYaml(anyString(), anyString(), anyString(), anyString(), any())).thenReturn(uploadResult);
 

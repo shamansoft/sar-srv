@@ -67,7 +67,8 @@ class GoogleDriveStorageProviderTest {
     void generateFileName_keepsTheTitleBasedDriveName() {
         when(googleDriveService.generateFileName("Pie")).thenReturn("pie.yaml");
 
-        assertThat(provider.generateFileName("Pie", new StorageProvider.SourceTag(PAGE_KEY, 2))).isEqualTo("pie.yaml");
+        assertThat(provider.resolveFileName("token", "folder", "Pie", new StorageProvider.SourceTag(PAGE_KEY, 2)))
+                .isEqualTo("pie.yaml");
     }
 
     @Test

@@ -294,7 +294,7 @@ class RecipeServiceUpdateTest {
         when(contentHashService.generateContentHash(anyString())).thenReturn("hash");
         when(recipeStoreService.findCachedRecipes("hash"))
                 .thenReturn(Optional.of(RecipeStoreService.CachedRecipes.valid(List.of(extracted()))));
-        when(provider.generateFileName(eq("Pancakes"), any())).thenReturn("pancakes.yaml");
+        when(provider.resolveFileName(any(), any(), eq("Pancakes"), any())).thenReturn("pancakes.yaml");
         when(provider.findRecipeYaml(TOKEN, "folder", "pancakes.yaml"))
                 .thenReturn(Optional.of(STORED_YAML + "user_notes: \"Less sugar\"\n"));
         when(provider.uploadRecipeYaml(eq(TOKEN), eq("folder"), eq("pancakes.yaml"), anyString(), any()))
@@ -312,7 +312,7 @@ class RecipeServiceUpdateTest {
         when(contentHashService.generateContentHash(anyString())).thenReturn("hash");
         when(recipeStoreService.findCachedRecipes("hash"))
                 .thenReturn(Optional.of(RecipeStoreService.CachedRecipes.valid(List.of(extracted()))));
-        when(provider.generateFileName(eq("Pancakes"), any())).thenReturn("pancakes.yaml");
+        when(provider.resolveFileName(any(), any(), eq("Pancakes"), any())).thenReturn("pancakes.yaml");
         when(provider.findRecipeYaml(TOKEN, "folder", "pancakes.yaml"))
                 .thenReturn(Optional.of(STORED_YAML + "user_tags:\n- \"weeknight\"\n"));
         when(provider.uploadRecipeYaml(eq(TOKEN), eq("folder"), eq("pancakes.yaml"), anyString(), any()))
@@ -330,7 +330,7 @@ class RecipeServiceUpdateTest {
         when(contentHashService.generateContentHash(anyString())).thenReturn("hash");
         when(recipeStoreService.findCachedRecipes("hash"))
                 .thenReturn(Optional.of(RecipeStoreService.CachedRecipes.valid(List.of(extracted()))));
-        when(provider.generateFileName(eq("Pancakes"), any())).thenReturn("pancakes.yaml");
+        when(provider.resolveFileName(any(), any(), eq("Pancakes"), any())).thenReturn("pancakes.yaml");
         when(provider.findRecipeYaml(TOKEN, "folder", "pancakes.yaml"))
                 .thenThrow(new IllegalStateException("drive 503"));
         when(provider.uploadRecipeYaml(eq(TOKEN), eq("folder"), eq("pancakes.yaml"), anyString(), any()))
@@ -356,7 +356,7 @@ class RecipeServiceUpdateTest {
         when(contentHashService.normalizeUrl(anyString()))
                 .thenAnswer(inv -> new ContentHashService().normalizeUrl(inv.getArgument(0)));
         when(recipeStoreService.findCachedRecipes("hash")).thenReturn(Optional.of(cached));
-        when(provider.generateFileName(anyString(), any())).thenReturn("pancakes.yaml");
+        when(provider.resolveFileName(any(), any(), anyString(), any())).thenReturn("pancakes.yaml");
         when(provider.uploadRecipeYaml(eq(TOKEN), eq("folder"), anyString(), anyString(), any()))
                 .thenReturn(new DriveService.UploadResult(FILE_ID, "https://drive/file"));
     }
@@ -406,6 +406,6 @@ class RecipeServiceUpdateTest {
         String pageKey = PageKey.forUrl(new ContentHashService(), PANCAKES_URL);
         assertThat(uploadedFor(new StorageProvider.SourceTag(pageKey, 1)).metadata().title()).isEqualTo("Pancakes");
         assertThat(uploadedFor(new StorageProvider.SourceTag(pageKey, 2)).metadata().title()).isEqualTo("Syrup");
-        verify(provider).generateFileName("Syrup", new StorageProvider.SourceTag(pageKey, 2));
+        verify(provider).resolveFileName(TOKEN, "folder", "Syrup", new StorageProvider.SourceTag(pageKey, 2));
     }
 }

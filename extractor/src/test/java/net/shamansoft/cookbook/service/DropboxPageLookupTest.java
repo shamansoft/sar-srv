@@ -4,6 +4,7 @@ import net.shamansoft.cookbook.client.DropboxClient;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
@@ -16,6 +17,8 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 /** Page-derived Dropbox names and lookup against a mocked Dropbox HTTP API. */
@@ -79,6 +82,62 @@ class DropboxPageLookupTest {
             assertThatThrownBy(() -> provider.findRecipeFilesByPage("token", "/Sub", bad))
                     .isInstanceOf(IllegalArgumentException.class);
         }
+        server.verify();
+    }
+
+    private static final String METADATA = "https://api.dropboxapi.com/2/files/get_metadata";
+
+    private void expectMetadata(String path, boolean found) {
+        var expectation = server.expect(requestTo(METADATA)).andExpect(jsonPath("$.path").value(path));
+        if (found) {
+            expectation.andRespond(withSuccess("""
+                    {".tag":"file","id":"id:1","name":"x","path_display":"%s"}""".formatted(path),
+                    MediaType.APPLICATION_JSON));
+        } else {
+            expectation.andRespond(withStatus(HttpStatus.CONFLICT).contentType(MediaType.APPLICATION_JSON)
+                    .body("{\"error_summary\": \"path/not_found/..\"}"));
+        }
+    }
+
+    @Test
+    void reSavingARecipeWithAnExistingTitleOnlyFileOverwritesThatFile() {
+        when(transliterator.toAsciiKebab("Apple Pie")).thenReturn("apple-pie");
+        expectMetadata("/Sub/apple-pie--0123456789.yaml", false);
+        expectMetadata("/Sub/apple-pie.yaml", true);
+
+        assertThat(provider.resolveFileName("token", "/Sub", "Apple Pie", new StorageProvider.SourceTag(KEY, 1)))
+                .isEqualTo("apple-pie.yaml");
+        server.verify();
+    }
+
+    @Test
+    void aGenuinelyNewRecipeGetsThePageSuffix() {
+        when(transliterator.toAsciiKebab("Apple Pie")).thenReturn("apple-pie");
+        expectMetadata("/apple-pie--0123456789-2.yaml", false);
+        expectMetadata("/apple-pie.yaml", false);
+
+        assertThat(provider.resolveFileName("token", "", "Apple Pie", new StorageProvider.SourceTag(KEY, 2)))
+                .isEqualTo("apple-pie--0123456789-2.yaml");
+        server.verify();
+    }
+
+    @Test
+    void thePagesOwnSuffixedFileWinsOverATitleOnlyFile() {
+        when(transliterator.toAsciiKebab("Apple Pie")).thenReturn("apple-pie");
+        expectMetadata("/Sub/apple-pie--0123456789.yaml", true);
+
+        assertThat(provider.resolveFileName("token", "/Sub", "Apple Pie", new StorageProvider.SourceTag(KEY, 1)))
+                .isEqualTo("apple-pie--0123456789.yaml");
+        server.verify();
+    }
+
+    @Test
+    void aFailedLookupFallsBackToTheTitleOnlyName() {
+        when(transliterator.toAsciiKebab("Apple Pie")).thenReturn("apple-pie");
+        server.expect(requestTo(METADATA)).andRespond(withServerError());
+
+        assertThat(provider.resolveFileName("token", "/Sub", "Apple Pie", new StorageProvider.SourceTag(KEY, 1)))
+                .isEqualTo("apple-pie.yaml");
         server.verify();
     }
 }

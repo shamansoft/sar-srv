@@ -31,7 +31,7 @@ public class GoogleDriveStorageProvider implements StorageProvider {
     }
 
     @Override
-    public String generateFileName(String title, SourceTag source) {
+    public String resolveFileName(String accessToken, String folderId, String title, SourceTag source) {
         return googleDriveService.generateFileName(title);
     }
 

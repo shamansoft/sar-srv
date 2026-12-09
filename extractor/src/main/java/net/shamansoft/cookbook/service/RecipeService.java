@@ -175,7 +175,7 @@ public class RecipeService {
                                           StorageProvider.SourceTag source) {
         String recipeTitle = recipe.metadata() != null && recipe.metadata().title() != null
                 ? recipe.metadata().title() : title;
-        String fileName = provider.generateFileName(recipeTitle, source);
+        String fileName = provider.resolveFileName(storage.accessToken(), storage.folderId(), recipeTitle, source);
         Recipe toStore = withExistingUserData(withExtractionFacts(recipe), findExistingYaml(provider, storage, fileName));
         String yamlContent = convertRecipeToYaml(toStore);
         DriveService.UploadResult uploadResult = provider.uploadRecipeYaml(

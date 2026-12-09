@@ -55,10 +55,39 @@ public class DropboxStorageProvider implements StorageProvider {
     }
 
     /**
+     * Overwrites the page's own file if it exists, otherwise an existing file with the title-only name
+     * saved before page suffixes (so existing users' files keep their names), otherwise names a new file
+     * with {@link #generateFileName(String, SourceTag)}. If a lookup fails for another reason than "not
+     * found", the title-only name is used, as before page suffixes.
+     */
+    @Override
+    public String resolveFileName(String accessToken, String folderId, String title, SourceTag source) {
+        String paged = generateFileName(title, source);
+        String titleOnly = generateFileName(title);
+        try {
+            if (exists(accessToken, joinPath(folderId, paged))) {
+                return paged;
+            }
+            return exists(accessToken, joinPath(folderId, titleOnly)) ? titleOnly : paged;
+        } catch (RuntimeException e) {
+            log.warn("Could not check existing Dropbox recipe files; using the title-only name: {}", e.getMessage());
+            return titleOnly;
+        }
+    }
+
+    private boolean exists(String accessToken, String path) {
+        try {
+            dropboxClient.getMetadata(path, accessToken);
+            return true;
+        } catch (ClientException notFound) {
+            return false;
+        }
+    }
+
+    /**
      * Title-based name plus the short page key, so a page's files can be found by name:
      * {@code <title>--<key10>.yaml}, and {@code <title>--<key10>-<n>.yaml} for output n &gt; 1.
      */
-    @Override
     public String generateFileName(String title, SourceTag source) {
         String titleName = generateFileName(title);
         String base = titleName.substring(0, titleName.length() - YAML.length());

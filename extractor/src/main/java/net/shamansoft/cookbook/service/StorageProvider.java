@@ -15,9 +15,10 @@ public interface StorageProvider {
     StorageType type();
 
     /**
-     * Name for a new recipe file saved from the given page output.
+     * Name of the file a save of this page output writes: an existing file to overwrite, or the name for a
+     * new file.
      */
-    String generateFileName(String title, SourceTag source);
+    String resolveFileName(String accessToken, String folderId, String title, SourceTag source);
 
     /**
      * Ensure the recipe folder exists.
