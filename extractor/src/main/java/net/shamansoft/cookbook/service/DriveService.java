@@ -36,6 +36,18 @@ public interface DriveService {
     UploadResult uploadRecipeYaml(String authToken, String folderId, String fileName, String content);
 
     /**
+     * Like {@link #uploadRecipeYaml(String, String, String, String)}, also setting {@code appProperties}
+     * on the created or updated file.
+     */
+    UploadResult uploadRecipeYaml(String authToken, String folderId, String fileName, String content,
+                                  java.util.Map<String, String> appProperties);
+
+    /**
+     * Files in the folder tagged with this page key (see {@link GoogleDrive#findFilesByPageKey}).
+     */
+    java.util.List<GoogleDrive.TaggedFile> findFilesByPageKey(String authToken, String folderId, String pageKey);
+
+    /**
      * Save recipe to Google Drive for a user
      * Gets credentials from StorageService and uploads the recipe
      *

@@ -3,6 +3,7 @@ package net.shamansoft.cookbook.service;
 import net.shamansoft.cookbook.client.GoogleDrive;
 import net.shamansoft.cookbook.dto.StorageType;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -13,7 +14,10 @@ public interface StorageProvider {
 
     StorageType type();
 
-    String generateFileName(String title);
+    /**
+     * Name for a new recipe file saved from the given page output.
+     */
+    String generateFileName(String title, SourceTag source);
 
     /**
      * Ensure the recipe folder exists.
@@ -24,7 +28,17 @@ public interface StorageProvider {
      */
     FolderRef getOrCreateFolder(String accessToken, String folderName);
 
-    DriveService.UploadResult uploadRecipeYaml(String accessToken, String folderId, String fileName, String content);
+    /**
+     * Creates or overwrites the recipe file, marking it with the page output it was saved from.
+     */
+    DriveService.UploadResult uploadRecipeYaml(String accessToken, String folderId, String fileName, String content,
+                                               SourceTag source);
+
+    /**
+     * Recipe files in the folder that were saved from the page with this key, found by exact lookup.
+     * Files saved before page tagging are not found.
+     */
+    List<SourceFile> findRecipeFilesByPage(String accessToken, String folderId, String pageKey);
 
     GoogleDrive.DriveFileListResult listRecipeFiles(String accessToken, String folderId, int pageSize, String pageToken);
 
@@ -47,5 +61,26 @@ public interface StorageProvider {
     void updateFileContent(String accessToken, String fileId, String content);
 
     record FolderRef(String id, String name) {
+    }
+
+    /**
+     * Page a recipe file was saved from: its {@link PageKey} and the 1-based index of the recipe among
+     * the page's outputs.
+     */
+    record SourceTag(String pageKey, int output) {
+        public SourceTag {
+            if (pageKey == null || !pageKey.matches("[0-9a-f]{64}")) {
+                throw new IllegalArgumentException("A page key (SHA-256 hex) is required");
+            }
+            if (output < 1) {
+                throw new IllegalArgumentException("Output index starts at 1");
+            }
+        }
+    }
+
+    /**
+     * A recipe file found by page key, with the output index it was saved as.
+     */
+    record SourceFile(String id, String name, int output) {
     }
 }

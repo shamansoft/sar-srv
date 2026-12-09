@@ -122,7 +122,7 @@ class GoogleDriveServiceTest {
 
         when(googleDrive.getFile(eq(fileName), eq(folderId), eq(authToken)))
                 .thenReturn(java.util.Optional.of(new GoogleDrive.Item(fileId, fileName)));
-        when(googleDrive.updateFile(any(GoogleDrive.Item.class), eq(content), eq(authToken)))
+        when(googleDrive.updateFile(any(GoogleDrive.Item.class), eq(content), eq(java.util.Map.of()), eq(authToken)))
                 .thenReturn(new GoogleDrive.Item(fileId, fileName));
 
         // Act
@@ -132,7 +132,7 @@ class GoogleDriveServiceTest {
         assertThat(result).isNotNull();
         assertThat(result.fileId()).isEqualTo(fileId);
         verify(googleDrive, times(1)).getFile(eq(fileName), eq(folderId), eq(authToken));
-        verify(googleDrive, times(1)).updateFile(any(GoogleDrive.Item.class), eq(content), eq(authToken));
+        verify(googleDrive, times(1)).updateFile(any(GoogleDrive.Item.class), eq(content), eq(java.util.Map.of()), eq(authToken));
     }
 
     @Test
@@ -147,7 +147,7 @@ class GoogleDriveServiceTest {
 
         when(googleDrive.getFile(eq(fileName), eq(folderId), eq(authToken)))
                 .thenReturn(java.util.Optional.of(new GoogleDrive.Item(existingFileId, fileName)));
-        when(googleDrive.updateFile(any(GoogleDrive.Item.class), eq(content), eq(authToken)))
+        when(googleDrive.updateFile(any(GoogleDrive.Item.class), eq(content), eq(java.util.Map.of()), eq(authToken)))
                 .thenReturn(new GoogleDrive.Item(updatedFileId, fileName));
 
         // Act
@@ -157,7 +157,7 @@ class GoogleDriveServiceTest {
         assertThat(result).isNotNull();
         assertThat(result.fileId()).isEqualTo(updatedFileId);
         verify(googleDrive, times(1)).getFile(eq(fileName), eq(folderId), eq(authToken));
-        verify(googleDrive, times(1)).updateFile(any(GoogleDrive.Item.class), eq(content), eq(authToken));
+        verify(googleDrive, times(1)).updateFile(any(GoogleDrive.Item.class), eq(content), eq(java.util.Map.of()), eq(authToken));
     }
 
     @Test
@@ -170,7 +170,7 @@ class GoogleDriveServiceTest {
         String newFileId = "new-file-789";
 
         when(googleDrive.getFile(eq(fileName), eq(folderId), eq(authToken))).thenReturn(java.util.Optional.empty());
-        when(googleDrive.createFile(eq(fileName), eq(folderId), eq(content), eq(authToken)))
+        when(googleDrive.createFile(eq(fileName), eq(folderId), eq(content), eq(java.util.Map.of()), eq(authToken)))
                 .thenReturn(new GoogleDrive.Item(newFileId, fileName));
 
         // Act
@@ -180,7 +180,7 @@ class GoogleDriveServiceTest {
         assertThat(result).isNotNull();
         assertThat(result.fileId()).isEqualTo(newFileId);
         verify(googleDrive, times(1)).getFile(eq(fileName), eq(folderId), eq(authToken));
-        verify(googleDrive, times(1)).createFile(eq(fileName), eq(folderId), eq(content), eq(authToken));
+        verify(googleDrive, times(1)).createFile(eq(fileName), eq(folderId), eq(content), eq(java.util.Map.of()), eq(authToken));
     }
 
     @Test
@@ -207,7 +207,7 @@ class GoogleDriveServiceTest {
 
         verify(storageService).getStorageInfo(userId);
         verify(googleDrive, never()).getFile(any(), any(), any());
-        verify(googleDrive, never()).createFile(any(), any(), any(), any());
+        verify(googleDrive, never()).createFile(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -232,7 +232,7 @@ class GoogleDriveServiceTest {
         when(transliterator.toAsciiKebab(title)).thenReturn("test-recipe");
         when(googleDrive.getFile(eq(fileName), eq(customFolderId), eq(accessToken)))
                 .thenReturn(java.util.Optional.empty());
-        when(googleDrive.createFile(eq(fileName), eq(customFolderId), eq(content), eq(accessToken)))
+        when(googleDrive.createFile(eq(fileName), eq(customFolderId), eq(content), eq(java.util.Map.of()), eq(accessToken)))
                 .thenReturn(new GoogleDrive.Item(fileId, fileName));
 
         // Act

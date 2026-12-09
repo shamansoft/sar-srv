@@ -11,6 +11,7 @@ import java.time.Instant;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -56,11 +57,11 @@ class RecipeServiceTest {
         when(transformer.transform(anyString(), anyString())).thenReturn(Transformer.Response.recipe(recipe));
 
         // validation service serializes object to YAML
-        when(validationService.toYaml(recipe)).thenReturn("title: x\ningredients: []\n");
+        when(validationService.toYaml(any(Recipe.class))).thenReturn("title: x\ningredients: []\n");
 
-        when(driveService.generateFileName(anyString())).thenReturn("file.yaml");
+        when(driveService.generateFileName(anyString(), any())).thenReturn("file.yaml");
         DriveService.UploadResult uploadResult = new DriveService.UploadResult("id1", "https://drive/file");
-        when(driveService.uploadRecipeYaml(anyString(), anyString(), anyString(), anyString())).thenReturn(uploadResult);
+        when(driveService.uploadRecipeYaml(anyString(), anyString(), anyString(), anyString(), any())).thenReturn(uploadResult);
 
         // Build service (AdaptiveCleaningTransformerService now owns cleaning; no HtmlCleaner in RecipeService)
         Compressor compressor = mock(Compressor.class);

@@ -38,6 +38,9 @@ class DropboxStorageProviderTest {
         ReflectionTestUtils.setField(provider, "appFolderName", "");
     }
 
+    private static final String PAGE_KEY = "0123456789abcdef".repeat(4);
+    private static final StorageProvider.SourceTag TAG = new StorageProvider.SourceTag(PAGE_KEY, 1);
+
     @Test
     void type_isDropbox() {
         assertThat(provider.type()).isEqualTo(StorageType.DROPBOX);
@@ -69,7 +72,7 @@ class DropboxStorageProviderTest {
         when(dropboxClient.upload(any(), any(), eq("token")))
                 .thenReturn(new DropboxClient.FileEntry("id:abc", "a.yaml", "/a.yaml", null));
 
-        DriveService.UploadResult result = provider.uploadRecipeYaml("token", "", "a.yaml", "yaml-content");
+        DriveService.UploadResult result = provider.uploadRecipeYaml("token", "", "a.yaml", "yaml-content", TAG);
 
         ArgumentCaptor<String> path = ArgumentCaptor.forClass(String.class);
         verify(dropboxClient).upload(path.capture(), any(), eq("token"));
@@ -84,7 +87,7 @@ class DropboxStorageProviderTest {
         when(dropboxClient.upload(any(), any(), eq("token")))
                 .thenReturn(new DropboxClient.FileEntry("id:abc", "a.yaml", "/Sub/a.yaml", null));
 
-        DriveService.UploadResult result = provider.uploadRecipeYaml("token", "/Sub", "a.yaml", "yaml");
+        DriveService.UploadResult result = provider.uploadRecipeYaml("token", "/Sub", "a.yaml", "yaml", TAG);
 
         assertThat(result.fileUrl())
                 .isEqualTo("https://www.dropbox.com/home/Apps/MyKukBuk%20Recipes/Sub/a.yaml");
@@ -106,7 +109,7 @@ class DropboxStorageProviderTest {
         when(dropboxClient.upload(any(), any(), eq("token")))
                 .thenReturn(new DropboxClient.FileEntry("id:abc", "a.yaml", "/MyKukBuk/a.yaml", null));
 
-        provider.uploadRecipeYaml("token", "/MyKukBuk", "a.yaml", "yaml");
+        provider.uploadRecipeYaml("token", "/MyKukBuk", "a.yaml", "yaml", TAG);
 
         ArgumentCaptor<String> path = ArgumentCaptor.forClass(String.class);
         verify(dropboxClient).upload(path.capture(), any(), eq("token"));

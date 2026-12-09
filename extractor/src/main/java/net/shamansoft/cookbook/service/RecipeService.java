@@ -26,6 +26,9 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -60,6 +63,9 @@ public class RecipeService {
     private final RecipeValidationService validationService;
     private final GeminiRestTransformer geminiRestTransformer;
     private final RecipePostProcessor postProcessor;
+
+    /** Source of {@code extracted_at} for fresh extractions; replaceable in tests. */
+    Clock clock = Clock.systemUTC();
 
     public RecipeResponse createRecipe(String userId, String url, String sourceHtml, Compression compression, String title) throws IOException {
         return extractAndStore(userId, url, title, () -> {
@@ -99,9 +105,11 @@ public class RecipeService {
 
         if (transformerResponse.isRecipe()) {
             List<RecipeItemResult> uploadedRecipes = new ArrayList<>();
-
-            for (Recipe recipe : transformerResponse.recipes()) {
-                uploadedRecipes.add(uploadRecipe(provider, storage, recipe, title));
+            String pageKey = PageKey.forUrl(contentHashService, url);
+            List<Recipe> recipes = transformerResponse.recipes();
+            for (int i = 0; i < recipes.size(); i++) {
+                uploadedRecipes.add(uploadRecipe(provider, storage, recipes.get(i), title,
+                        new StorageProvider.SourceTag(pageKey, i + 1)));
             }
 
             responseBuilder.recipes(uploadedRecipes);
@@ -134,8 +142,10 @@ public class RecipeService {
         String plainDescription = decompressContent(description, compression);
 
         List<RecipeItemResult> uploadedRecipes = new ArrayList<>();
-        for (Recipe recipe : structureDescription(plainDescription, url)) {
-            uploadedRecipes.add(uploadRecipe(provider, storage, recipe, title));
+        List<Recipe> recipes = structureDescription(plainDescription, url);
+        for (int i = 0; i < recipes.size(); i++) {
+            uploadedRecipes.add(uploadRecipe(provider, storage, recipes.get(i), title,
+                    new StorageProvider.SourceTag(PageKey.forContent(plainDescription), i + 1)));
         }
 
         RecipeResponse.RecipeResponseBuilder responseBuilder = RecipeResponse.builder()
@@ -156,18 +166,20 @@ public class RecipeService {
     }
 
     /**
-     * Writes an extracted recipe to the user's folder. Saving a recipe with the same title overwrites the
-     * existing file, so the user's own data in that file ({@code user_tags}, {@code user_notes}) is carried over: extraction never
-     * sets or clears it.
+     * Writes an extracted recipe to the user's folder, stamped with {@code extracted_at} and
+     * {@code source_hash} and tagged with the page output it came from. Saving a recipe with the same file
+     * name overwrites the existing file, so that file's {@code date_created} and the user's own data in it
+     * ({@code user_tags}, {@code user_notes}) are carried over: extraction never sets or clears them.
      */
-    private RecipeItemResult uploadRecipe(StorageProvider provider, StorageInfo storage, Recipe recipe, String title) {
+    private RecipeItemResult uploadRecipe(StorageProvider provider, StorageInfo storage, Recipe recipe, String title,
+                                          StorageProvider.SourceTag source) {
         String recipeTitle = recipe.metadata() != null && recipe.metadata().title() != null
                 ? recipe.metadata().title() : title;
-        String fileName = provider.generateFileName(recipeTitle);
-        Recipe toStore = withExistingUserData(recipe, findExistingYaml(provider, storage, fileName));
+        String fileName = provider.generateFileName(recipeTitle, source);
+        Recipe toStore = withExistingUserData(withExtractionFacts(recipe), findExistingYaml(provider, storage, fileName));
         String yamlContent = convertRecipeToYaml(toStore);
         DriveService.UploadResult uploadResult = provider.uploadRecipeYaml(
-                storage.accessToken(), storage.folderId(), fileName, yamlContent);
+                storage.accessToken(), storage.folderId(), fileName, yamlContent, source);
         return new RecipeItemResult(recipeTitle, uploadResult.fileId(), uploadResult.fileUrl());
     }
 
@@ -186,21 +198,42 @@ public class RecipeService {
     }
 
     /**
-     * Copies the user's data from the file being overwritten (if any) onto a freshly extracted recipe.
+     * Sets {@code extracted_at} (kept when the recipe already carries one, e.g. from a cache hit; otherwise
+     * now) and {@code source_hash}.
+     */
+    Recipe withExtractionFacts(Recipe recipe) {
+        if (recipe.metadata() == null) {
+            return recipe;
+        }
+        Instant extractedAt = recipe.metadata().extractedAt() != null
+                ? recipe.metadata().extractedAt() : clock.instant();
+        return recipe.withMetadata(recipe.metadata().withExtraction(
+                extractedAt.truncatedTo(ChronoUnit.SECONDS), RecipeSourceHash.of(recipe)));
+    }
+
+    /**
+     * Copies the existing file's {@code date_created} and the user's data from the file being overwritten
+     * (if any) onto a freshly extracted recipe.
      */
     Recipe withExistingUserData(Recipe extracted, Optional<String> existingYaml) {
         List<String> userTags = List.of();
         String userNotes = "";
+        Recipe result = extracted;
         if (existingYaml.isPresent()) {
             try {
                 Recipe existing = recipeParser.parse(existingYaml.get());
                 userTags = existing.userTags();
                 userNotes = existing.userNotes();
+                if (existing.metadata() != null && existing.metadata().dateCreated() != null
+                        && extracted.metadata() != null) {
+                    result = extracted.withMetadata(
+                            extracted.metadata().withDateCreated(existing.metadata().dateCreated()));
+                }
             } catch (InvalidRecipeFormatException e) {
                 log.warn("Existing recipe file is not a valid recipe; nothing to carry over: {}", e.getMessage());
             }
         }
-        return extracted.withUserTags(userTags).withUserNotes(userNotes);
+        return result.withUserTags(userTags).withUserNotes(userNotes);
     }
 
     /**
@@ -220,7 +253,7 @@ public class RecipeService {
         if (cached.isPresent()) {
             RecipeStoreService.CachedRecipes hit = cached.get();
             if (hit.valid()) {
-                List<Recipe> recipes = hit.recipes();
+                List<Recipe> recipes = withCacheExtractedAt(hit.recipes(), hit.extractedAt());
                 log.debug("Cache HIT: {} recipe(s) for hash: {}", recipes.size(), contentHash);
                 return recipes.size() == 1
                         ? Transformer.Response.recipe(recipes.get(0))
@@ -253,6 +286,17 @@ public class RecipeService {
             recipeStoreService.storeInvalidRecipe(contentHash, url);
         }
         return response;
+    }
+
+    /** A cache hit carries the cache entry's extraction time into the recipe file. */
+    private static List<Recipe> withCacheExtractedAt(List<Recipe> recipes, Instant extractedAt) {
+        if (extractedAt == null) {
+            return recipes;
+        }
+        return recipes.stream()
+                .map(r -> r.metadata() == null ? r
+                        : r.withMetadata(r.metadata().withExtraction(extractedAt, r.metadata().sourceHash())))
+                .toList();
     }
 
     /**

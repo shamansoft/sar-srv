@@ -34,7 +34,11 @@ public class RecipeStoreService {
     /**
      * Result of a cache lookup. Either a valid list of recipes or an invalid (non-recipe) marker.
      */
-    public record CachedRecipes(boolean valid, List<Recipe> recipes) {
+    public record CachedRecipes(boolean valid, List<Recipe> recipes, Instant extractedAt) {
+        public CachedRecipes(boolean valid, List<Recipe> recipes) {
+            this(valid, recipes, null);
+        }
+
         public static CachedRecipes valid(List<Recipe> recipes) {
             return new CachedRecipes(true, recipes);
         }
@@ -179,7 +183,9 @@ public class RecipeStoreService {
             return CachedRecipes.invalid();
         }
         List<Recipe> recipes = deserializeRecipes(stored.getRecipesJson());
-        return CachedRecipes.valid(recipes);
+        // Until entries carry their own extraction time, the last write is when the recipes were extracted.
+        Instant extractedAt = stored.getLastUpdatedAt() != null ? stored.getLastUpdatedAt() : stored.getCreatedAt();
+        return new CachedRecipes(true, recipes, extractedAt);
     }
 
     private String serializeRecipes(List<Recipe> recipes) {

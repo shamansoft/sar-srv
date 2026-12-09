@@ -14,6 +14,12 @@ import java.util.Optional;
 @Service
 public class GoogleDrive {
 
+    /** {@code appProperties} key holding the page key of the page a recipe file was saved from. */
+    public static final String SAR_PAGE_KEY = "sarPageKey";
+    /** {@code appProperties} key holding the 1-based output index of a recipe within its page. */
+    public static final String SAR_OUTPUT = "sarOutput";
+    private static final java.util.regex.Pattern PAGE_KEY = java.util.regex.Pattern.compile("[0-9a-f]{64}");
+
     private final RestClient driveClient;
     private final RestClient uploadClient;
 
@@ -117,9 +123,20 @@ public class GoogleDrive {
         return Optional.empty();
     }
 
-    @SuppressWarnings("unchecked")
     public Item updateFile(Item file, String content, String authToken) {
-        Map<String, Object> metadata = Map.of("name", file.name());
+        return updateFile(file, content, Map.of(), authToken);
+    }
+
+    /**
+     * Renames and rewrites an existing file. Non-empty {@code appProperties} are merged into the file's.
+     */
+    @SuppressWarnings("unchecked")
+    public Item updateFile(Item file, String content, Map<String, String> appProperties, String authToken) {
+        Map<String, Object> metadata = new java.util.HashMap<>();
+        metadata.put("name", file.name());
+        if (!appProperties.isEmpty()) {
+            metadata.put("appProperties", appProperties);
+        }
         try {
             driveClient.patch()
                     .uri(uri -> uri.path("/files/" + file.id()).build())
@@ -167,14 +184,24 @@ public class GoogleDrive {
         }
     }
 
-    @SuppressWarnings("unchecked")
     public Item createFile(String name, String folderId, String content, String authToken) {
+        return createFile(name, folderId, content, Map.of(), authToken);
+    }
+
+    /**
+     * Creates a file in the folder. Non-empty {@code appProperties} are set on the new file.
+     */
+    @SuppressWarnings("unchecked")
+    public Item createFile(String name, String folderId, String content, Map<String, String> appProperties,
+                           String authToken) {
         try {
-            Map<String, Object> metadataMap = Map.of(
-                    "name", name,
-                    "parents", java.util.Collections.singletonList(folderId),
-                    "mimeType", "application/x-yaml"
-            );
+            Map<String, Object> metadataMap = new java.util.HashMap<>();
+            metadataMap.put("name", name);
+            metadataMap.put("parents", java.util.Collections.singletonList(folderId));
+            metadataMap.put("mimeType", "application/x-yaml");
+            if (!appProperties.isEmpty()) {
+                metadataMap.put("appProperties", appProperties);
+            }
 
             log.debug("Creating new file '{}' in folder {}", name, folderId);
 
@@ -221,6 +248,54 @@ public class GoogleDrive {
             }
             throw new ClientException("Failed to create file", e);
         }
+    }
+
+    /**
+     * Files in the folder that SAR saved from the page with this key, found by their {@code sarPageKey}
+     * app property (exact match, not full-text search). Follows {@code nextPageToken} to the end.
+     */
+    @SuppressWarnings("unchecked")
+    public java.util.List<TaggedFile> findFilesByPageKey(String authToken, String folderId, String pageKey) {
+        if (pageKey == null || !PAGE_KEY.matcher(pageKey).matches()) {
+            throw new IllegalArgumentException("A page key (SHA-256 hex) is required");
+        }
+        String query = "appProperties has { key='" + SAR_PAGE_KEY + "' and value='" + pageKey + "' }"
+                + " and '" + folderId + "' in parents and trashed=false";
+        java.util.List<TaggedFile> found = new java.util.ArrayList<>();
+        String pageToken = null;
+        do {
+            String token = pageToken;
+            Map<String, Object> response = driveClient.get()
+                    .uri(uri -> {
+                        // The query holds braces: pass it as a URI variable so it is encoded, not expanded.
+                        var builder = uri.path("/files")
+                                .queryParam("q", "{q}")
+                                .queryParam("pageSize", "100")
+                                .queryParam("fields", "files(id,name,appProperties),nextPageToken");
+                        if (token != null) {
+                            builder.queryParam("pageToken", "{pageToken}");
+                            return builder.build(query, token);
+                        }
+                        return builder.build(query);
+                    })
+                    .header("Authorization", "Bearer " + authToken)
+                    .retrieve()
+                    .body(new ParameterizedTypeReference<Map<String, Object>>() {
+                    });
+            if (response == null) {
+                throw new ClientException("Failed to find files by page key in Drive");
+            }
+            var files = (java.util.List<Map<String, Object>>) response.get("files");
+            if (files != null) {
+                for (Map<String, Object> file : files) {
+                    Map<String, String> props = file.get("appProperties") instanceof Map<?, ?> m
+                            ? (Map<String, String>) m : Map.of();
+                    found.add(new TaggedFile((String) file.get("id"), (String) file.get("name"), props));
+                }
+            }
+            pageToken = (String) response.get("nextPageToken");
+        } while (pageToken != null);
+        return found;
     }
 
     /**
@@ -375,6 +450,9 @@ public class GoogleDrive {
         public String url() {
             return "https://drive.google.com/file/d/" + id + "/view";
         }
+    }
+
+    public record TaggedFile(String id, String name, Map<String, String> appProperties) {
     }
 
     public record DriveFileListResult(java.util.List<DriveFileInfo> files, String nextPageToken) {
