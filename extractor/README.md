@@ -278,7 +278,8 @@ For detailed CI/CD documentation, see:
 - **RecipeValidationService**: Validates recipes against JSON schema
 - **ValidatingTransformerService**: Orchestrates transformation with retry logic
 - **RecipeStoreService**: Caching layer for recipe data
-- **ContentHashService**: Deduplication via content hashing
+- **UrlKeyService**: Extraction cache key (SHA-256 of the normalized URL)
+- **PageFingerprintService**: Page fingerprint that decides whether a cached extraction still matches the page
 - **FirestoreRecipeRepository**: Recipe storage and management in Firestore
 - **TokenRestService**: OAuth token validation
 - **CompressorHTMLBase64**: Content compression/decompression
