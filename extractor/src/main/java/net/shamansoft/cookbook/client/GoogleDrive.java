@@ -1,6 +1,7 @@
 package net.shamansoft.cookbook.client;
 
 import lombok.extern.slf4j.Slf4j;
+import net.shamansoft.cookbook.service.PageKey;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.stereotype.Service;
@@ -18,7 +19,6 @@ public class GoogleDrive {
     public static final String SAR_PAGE_KEY = "sarPageKey";
     /** {@code appProperties} key holding the 1-based output index of a recipe within its page. */
     public static final String SAR_OUTPUT = "sarOutput";
-    private static final java.util.regex.Pattern PAGE_KEY = java.util.regex.Pattern.compile("[0-9a-f]{64}");
 
     private final RestClient driveClient;
     private final RestClient uploadClient;
@@ -256,9 +256,7 @@ public class GoogleDrive {
      */
     @SuppressWarnings("unchecked")
     public java.util.List<TaggedFile> findFilesByPageKey(String authToken, String folderId, String pageKey) {
-        if (pageKey == null || !PAGE_KEY.matcher(pageKey).matches()) {
-            throw new IllegalArgumentException("A page key (SHA-256 hex) is required");
-        }
+        PageKey.requireValid(pageKey);
         String query = "appProperties has { key='" + SAR_PAGE_KEY + "' and value='" + pageKey + "' }"
                 + " and '" + folderId + "' in parents and trashed=false";
         java.util.List<TaggedFile> found = new java.util.ArrayList<>();

@@ -8,6 +8,7 @@ import com.google.cloud.firestore.FieldValue;
 import com.google.cloud.firestore.Firestore;
 import com.google.cloud.firestore.SetOptions;
 import com.google.cloud.firestore.Transaction;
+import net.shamansoft.cookbook.service.PageKey;
 import org.springframework.stereotype.Repository;
 
 import java.time.Clock;
@@ -20,7 +21,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
-import java.util.regex.Pattern;
 
 /**
  * Page-level recipe save billing. A reservation lives at
@@ -40,7 +40,6 @@ public class FirestoreRecipeSaveBilling {
     private static final String COUNT = "count";
     private static final String DAY_WINDOW = "dayWindow";
     private static final String MONTH_WINDOW = "monthWindow";
-    private static final Pattern PAGE_KEY = Pattern.compile("[0-9a-f]{64}");
     private static final DateTimeFormatter DAY_KEY = FirestoreEntitlementRepository.WINDOW_KEY_FORMAT;
     private static final DateTimeFormatter MONTH_KEY = DateTimeFormatter.ofPattern("uuuuMM").withZone(ZoneOffset.UTC);
 
@@ -253,10 +252,7 @@ public class FirestoreRecipeSaveBilling {
     }
 
     private static DocumentReference save(DocumentReference account, String pageKey) {
-        if (pageKey == null || !PAGE_KEY.matcher(pageKey).matches()) {
-            throw new IllegalArgumentException("A page key (SHA-256 hex) is required");
-        }
-        return account.collection(SAVES).document(pageKey);
+        return account.collection(SAVES).document(PageKey.requireValid(pageKey));
     }
 
     private static Reservation readReservation(DocumentSnapshot save) {

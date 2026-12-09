@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.regex.Pattern;
 
 /**
  * Identity of a saved page: a SHA-256 hex digest that billing reservations and storage lookups key on.
@@ -16,6 +17,8 @@ public final class PageKey {
 
     /** Length of the page key prefix used in Dropbox file names. */
     public static final int SHORT_LENGTH = 10;
+
+    private static final Pattern FORMAT = Pattern.compile("[0-9a-f]{64}");
 
     private PageKey() {
     }
@@ -38,8 +41,20 @@ public final class PageKey {
         return sha256("content\n" + input);
     }
 
+    /**
+     * Returns the key if it has the page key format (64 lowercase hex characters).
+     *
+     * @throws IllegalArgumentException otherwise, including for null
+     */
+    public static String requireValid(String pageKey) {
+        if (pageKey == null || !FORMAT.matcher(pageKey).matches()) {
+            throw new IllegalArgumentException("A page key (SHA-256 hex) is required");
+        }
+        return pageKey;
+    }
+
     public static String shortForm(String pageKey) {
-        return pageKey.substring(0, SHORT_LENGTH);
+        return requireValid(pageKey).substring(0, SHORT_LENGTH);
     }
 
     private static String sha256(String value) {

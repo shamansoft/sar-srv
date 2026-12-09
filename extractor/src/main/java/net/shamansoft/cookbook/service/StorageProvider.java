@@ -69,9 +69,7 @@ public interface StorageProvider {
      */
     record SourceTag(String pageKey, int output) {
         public SourceTag {
-            if (pageKey == null || !pageKey.matches("[0-9a-f]{64}")) {
-                throw new IllegalArgumentException("A page key (SHA-256 hex) is required");
-            }
+            PageKey.requireValid(pageKey);
             if (output < 1) {
                 throw new IllegalArgumentException("Output index starts at 1");
             }

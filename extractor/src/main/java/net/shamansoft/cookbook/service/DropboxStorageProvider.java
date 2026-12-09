@@ -118,6 +118,7 @@ public class DropboxStorageProvider implements StorageProvider {
      */
     @Override
     public List<SourceFile> findRecipeFilesByPage(String accessToken, String folderId, String pageKey) {
+        PageKey.requireValid(pageKey);
         Pattern name = Pattern.compile(".*" + PAGE_SUFFIX + Pattern.quote(PageKey.shortForm(pageKey))
                 + "(?:-(\\d+))?" + Pattern.quote(YAML));
         List<SourceFile> found = new ArrayList<>();

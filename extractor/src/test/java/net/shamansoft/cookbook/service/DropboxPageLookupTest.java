@@ -10,6 +10,7 @@ import org.springframework.web.client.RestClient;
 import tools.jackson.databind.ObjectMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
@@ -69,6 +70,15 @@ class DropboxPageLookupTest {
         assertThat(files).containsExactly(
                 new StorageProvider.SourceFile("id:1", "apple-pie--0123456789.yaml", 1),
                 new StorageProvider.SourceFile("id:5", "tart--0123456789-2.yaml", 2));
+        server.verify();
+    }
+
+    @Test
+    void rejectsAMalformedPageKeyWithoutCallingDropbox() {
+        for (String bad : new String[]{null, "0123", KEY.toUpperCase()}) {
+            assertThatThrownBy(() -> provider.findRecipeFilesByPage("token", "/Sub", bad))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
         server.verify();
     }
 }
