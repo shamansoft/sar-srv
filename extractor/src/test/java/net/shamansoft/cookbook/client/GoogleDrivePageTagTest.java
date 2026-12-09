@@ -65,7 +65,7 @@ class GoogleDrivePageTagTest {
         upload.expect(requestTo(UPLOAD + "/files/f1?uploadType=media&fields=id"))
                 .andRespond(withSuccess("{\"id\":\"f1\"}", MediaType.APPLICATION_JSON));
 
-        client.createFile("pie.yaml", "folder1", "yaml", "token");
+        client.createFile("pie.yaml", "folder1", "yaml", Map.of(), "token");
         drive.verify();
     }
 

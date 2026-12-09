@@ -123,10 +123,6 @@ public class GoogleDrive {
         return Optional.empty();
     }
 
-    public Item updateFile(Item file, String content, String authToken) {
-        return updateFile(file, content, Map.of(), authToken);
-    }
-
     /**
      * Renames and rewrites an existing file. Non-empty {@code appProperties} are merged into the file's.
      */
@@ -182,10 +178,6 @@ public class GoogleDrive {
             }
             throw new ClientException("Failed to update file", e);
         }
-    }
-
-    public Item createFile(String name, String folderId, String content, String authToken) {
-        return createFile(name, folderId, content, Map.of(), authToken);
     }
 
     /**

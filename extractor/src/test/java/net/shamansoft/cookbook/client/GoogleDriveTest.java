@@ -278,7 +278,7 @@ class GoogleDriveTest {
         GoogleDrive.Item testFile = new GoogleDrive.Item("file_123", "test.yaml");
 
         // Execute
-        GoogleDrive.Item result = googleDrive.updateFile(testFile, "content", "dummyToken");
+        GoogleDrive.Item result = googleDrive.updateFile(testFile, "content", Map.of(), "dummyToken");
 
         // Verify
         assertThat(result).isEqualTo(testFile);
@@ -331,7 +331,7 @@ class GoogleDriveTest {
         GoogleDrive.Item testFile = new GoogleDrive.Item("file_123", "test.yaml");
 
         // Execute & Verify
-        assertThatThrownBy(() -> googleDrive.updateFile(testFile, "content", "dummyToken"))
+        assertThatThrownBy(() -> googleDrive.updateFile(testFile, "content", Map.of(), "dummyToken"))
                 .isInstanceOf(ClientException.class)
                 .hasMessageContaining("Failed to update Drive file");
     }
@@ -386,7 +386,7 @@ class GoogleDriveTest {
         })).thenReturn(uploadResponse);
 
         // Execute
-        GoogleDrive.Item result = googleDrive.createFile("test.yaml", "folder_123", "content", "dummyToken");
+        GoogleDrive.Item result = googleDrive.createFile("test.yaml", "folder_123", "content", Map.of(), "dummyToken");
 
         // Verify
         assertThat(result).isNotNull();
@@ -422,7 +422,7 @@ class GoogleDriveTest {
         })).thenReturn(createResponse);
 
         // Execute & Verify
-        assertThatThrownBy(() -> googleDrive.createFile("test.yaml", "folder_123", "content", "dummyToken"))
+        assertThatThrownBy(() -> googleDrive.createFile("test.yaml", "folder_123", "content", Map.of(), "dummyToken"))
                 .isInstanceOf(ClientException.class)
                 .hasMessageContaining("Failed to create file");
     }
@@ -475,7 +475,7 @@ class GoogleDriveTest {
         })).thenReturn(uploadResponse);
 
         // Execute & Verify
-        assertThatThrownBy(() -> googleDrive.createFile("test.yaml", "folder_123", "content", "dummyToken"))
+        assertThatThrownBy(() -> googleDrive.createFile("test.yaml", "folder_123", "content", Map.of(), "dummyToken"))
                 .isInstanceOf(ClientException.class)
                 .hasMessageContaining("Failed to upload content to Drive file");
     }
@@ -1044,7 +1044,7 @@ class GoogleDriveTest {
         GoogleDrive.Item testFile = new GoogleDrive.Item("file_123", "test.yaml");
 
         // Execute & Verify
-        assertThatThrownBy(() -> googleDrive.updateFile(testFile, "content", "dummyToken"))
+        assertThatThrownBy(() -> googleDrive.updateFile(testFile, "content", Map.of(), "dummyToken"))
                 .isInstanceOf(ClientException.class)
                 .hasMessageContaining("Failed to update file");
     }
@@ -1075,7 +1075,7 @@ class GoogleDriveTest {
         })).thenThrow(new RuntimeException("Network error"));
 
         // Execute & Verify
-        assertThatThrownBy(() -> googleDrive.createFile("test.yaml", "folder_123", "content", "dummyToken"))
+        assertThatThrownBy(() -> googleDrive.createFile("test.yaml", "folder_123", "content", Map.of(), "dummyToken"))
                 .isInstanceOf(ClientException.class)
                 .hasMessageContaining("Failed to create file");
     }
@@ -1211,7 +1211,7 @@ class GoogleDriveTest {
         GoogleDrive.Item testFile = new GoogleDrive.Item("file_123", "test.yaml");
 
         // Execute & Verify
-        assertThatThrownBy(() -> googleDrive.updateFile(testFile, "content", "invalidToken"))
+        assertThatThrownBy(() -> googleDrive.updateFile(testFile, "content", Map.of(), "invalidToken"))
                 .isInstanceOf(ClientException.class)
                 .hasMessageContaining("Failed to update file");
     }
