@@ -6,7 +6,7 @@ import net.shamansoft.cookbook.html.HtmlCleaner;
 import net.shamansoft.cookbook.html.HtmlExtractor;
 import net.shamansoft.cookbook.html.HtmlFetcher;
 import net.shamansoft.cookbook.service.Compressor;
-import net.shamansoft.cookbook.service.ContentHashService;
+import net.shamansoft.cookbook.service.UrlKeyService;
 import net.shamansoft.cookbook.service.DriveService;
 import net.shamansoft.cookbook.service.RecipeService;
 import net.shamansoft.cookbook.service.RecipeStoreService;
@@ -74,7 +74,7 @@ class EntitlementEndToEndTest {
     @MockitoBean
     private RecipeStoreService recipeStoreService;
     @MockitoBean
-    private ContentHashService contentHashService;
+    private UrlKeyService urlKeyService;
     @MockitoBean
     private UserProfileService userProfileService;
     @MockitoBean

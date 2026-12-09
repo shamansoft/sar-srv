@@ -100,4 +100,34 @@ class FirestoreRecipeRepositorySimpleTest {
         assertThat(cache1.getLastUpdatedAt()).isEqualTo(cache2.getLastUpdatedAt());
         assertThat(cache1.getContentHash()).isNotEqualTo(cache2.getContentHash());
     }
+
+    @Test
+    @DisplayName("Transformer maps pageFingerprint and extractedAt, and leaves them null on legacy documents")
+    void transformerMapsFingerprintFields() {
+        Transformer transformer = new Transformer();
+        com.google.cloud.firestore.DocumentSnapshot current =
+                org.mockito.Mockito.mock(com.google.cloud.firestore.DocumentSnapshot.class);
+        org.mockito.Mockito.when(current.getId()).thenReturn("key-1");
+        org.mockito.Mockito.when(current.getString("pageFingerprint")).thenReturn("fp-1");
+        org.mockito.Mockito.when(current.get("extractedAt"))
+                .thenReturn(com.google.cloud.Timestamp.parseTimestamp("2026-11-01T00:00:00Z"));
+        org.mockito.Mockito.when(current.get("lastUpdatedAt"))
+                .thenReturn(com.google.cloud.Timestamp.parseTimestamp("2026-02-01T00:00:00Z"));
+
+        com.google.cloud.firestore.DocumentSnapshot legacy =
+                org.mockito.Mockito.mock(com.google.cloud.firestore.DocumentSnapshot.class);
+        org.mockito.Mockito.when(legacy.getId()).thenReturn("key-2");
+        org.mockito.Mockito.when(legacy.get("createdAt"))
+                .thenReturn(com.google.cloud.Timestamp.parseTimestamp("2026-01-01T00:00:00Z"));
+
+        StoredRecipe mapped = transformer.documentToRecipeCache(current);
+        StoredRecipe mappedLegacy = transformer.documentToRecipeCache(legacy);
+
+        assertThat(mapped.getContentHash()).isEqualTo("key-1");
+        assertThat(mapped.getPageFingerprint()).isEqualTo("fp-1");
+        assertThat(mapped.getExtractedAt()).isEqualTo(Instant.parse("2026-11-01T00:00:00Z"));
+        assertThat(mappedLegacy.getPageFingerprint()).isNull();
+        assertThat(mappedLegacy.getExtractedAt()).isNull();
+        assertThat(mappedLegacy.effectiveExtractedAt()).isEqualTo(Instant.parse("2026-01-01T00:00:00Z"));
+    }
 }

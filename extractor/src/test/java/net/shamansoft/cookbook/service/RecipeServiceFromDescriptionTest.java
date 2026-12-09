@@ -45,7 +45,7 @@ class RecipeServiceFromDescriptionTest {
     private static final String FILE_URL = "https://drive.google.com/file/d/file-id-123";
 
     @Mock
-    private ContentHashService contentHashService;
+    private UrlKeyService urlKeyService;
     @Mock
     private StorageProvider driveService;
     @Mock
@@ -78,10 +78,11 @@ class RecipeServiceFromDescriptionTest {
         org.mockito.Mockito.lenient()
                 .when(storageProviderResolver.resolve(any(net.shamansoft.cookbook.dto.StorageType.class)))
                 .thenReturn(driveService);
-        recipeService = new RecipeService(contentHashService, storageProviderResolver, storageService,
+        recipeService = new RecipeService(urlKeyService, storageProviderResolver, storageService,
                 recipeStoreService, recipeParser, recipeMapper, htmlExtractor,
                 compressor, transformer, validationService, geminiRestTransformer,
-                new RecipePostProcessor("1.0.0", java.time.Clock.systemUTC(), new RecipeAdjustmentService()));
+                new RecipePostProcessor("1.0.0", java.time.Clock.systemUTC(), new RecipeAdjustmentService()),
+                org.mockito.Mockito.mock(PageFingerprintService.class), java.time.Clock.systemUTC());
         mockStorageInfo = StorageInfo.builder()
                 .type(StorageType.GOOGLE_DRIVE)
                 .connected(true)
@@ -202,8 +203,8 @@ class RecipeServiceFromDescriptionTest {
         // Then
         verify(htmlExtractor, never()).extractHtml(any(), any());
         verify(recipeStoreService, never()).findCachedRecipes(any());
-        verify(recipeStoreService, never()).storeValidRecipes(any(), any(), any());
-        verify(contentHashService, never()).generateContentHash(any());
+        verify(recipeStoreService, never()).storeValidRecipes(any(), any(), any(), any(), any());
+        verify(urlKeyService, never()).generateUrlKey(any());
         verify(transformer, never()).transform(any(), any());
     }
 

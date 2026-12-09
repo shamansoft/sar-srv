@@ -4,7 +4,7 @@ import net.shamansoft.cookbook.html.HtmlCleaner;
 import net.shamansoft.cookbook.html.HtmlExtractor;
 import net.shamansoft.cookbook.html.strategy.Strategy;
 import net.shamansoft.cookbook.security.CorrelationFilter;
-import net.shamansoft.cookbook.service.ContentHashService;
+import net.shamansoft.cookbook.service.UrlKeyService;
 import net.shamansoft.cookbook.service.RecipeParser;
 import net.shamansoft.cookbook.service.RecipeStoreService;
 import net.shamansoft.cookbook.service.RecipeValidationService;
@@ -48,11 +48,12 @@ class DebugControllerTest {
     @Mock private HtmlCleaner htmlPreprocessor;
     @Mock private Transformer transformer;
     @Mock private RecipeValidationService validationService;
-    @Mock private ContentHashService contentHashService;
+    @Mock private UrlKeyService urlKeyService;
     @Mock private RecipeStoreService recipeStoreService;
     @Mock private RecipeParser recipeParser;
     @Mock private GeminiRestTransformer geminiRestTransformer;
     @Mock private RecipeService recipeService;
+    @Mock private net.shamansoft.cookbook.service.PageFingerprintService pageFingerprintService;
 
     private DebugController controller;
 
@@ -63,14 +64,16 @@ class DebugControllerTest {
                 htmlPreprocessor,
                 transformer,
                 validationService,
-                contentHashService,
+                urlKeyService,
                 recipeStoreService,
                 recipeParser,
                 geminiRestTransformer,
-                recipeService
+                recipeService,
+                pageFingerprintService,
+                java.time.Clock.systemUTC()
         );
 
-        lenient().when(contentHashService.generateContentHash(anyString())).thenReturn("hash-abc123");
+        lenient().when(urlKeyService.generateUrlKey(anyString())).thenReturn("hash-abc123");
         lenient().when(recipeStoreService.findCachedRecipes(anyString())).thenReturn(Optional.empty());
         CorrelationFilter.SESSION.set("test-session");
     }
@@ -318,7 +321,7 @@ class DebugControllerTest {
         ResponseEntity<?> response = controller.testTransform(request);
 
         assertThat(response.getStatusCode()).isEqualTo(org.springframework.http.HttpStatus.OK);
-        verify(recipeStoreService, never()).storeValidRecipes(anyString(), anyString(), org.mockito.ArgumentMatchers.any());
+        verify(recipeStoreService, never()).storeValidRecipes(anyString(), anyString(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
     }
 
     @Test
@@ -361,7 +364,7 @@ class DebugControllerTest {
         HtmlCleaner.Results cleanResults = new HtmlCleaner.Results(
                 "cached", 6, 6, 0.0, Strategy.DISABLED, "Strategy: DISABLED"
         );
-        RecipeStoreService.CachedRecipes cached = new RecipeStoreService.CachedRecipes(true, List.of(recipe));
+        RecipeStoreService.CachedRecipes cached = new RecipeStoreService.CachedRecipes(true, List.of(recipe), null, java.time.Instant.now());
 
         when(recipeStoreService.findCachedRecipes("hash-abc123")).thenReturn(Optional.of(cached));
         when(validationService.toYaml(recipe)).thenReturn("cached: recipe yaml");
@@ -382,7 +385,7 @@ class DebugControllerTest {
                 null, true, null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null, null
         );
-        RecipeStoreService.CachedRecipes cached = new RecipeStoreService.CachedRecipes(false, List.of());
+        RecipeStoreService.CachedRecipes cached = new RecipeStoreService.CachedRecipes(false, List.of(), null, java.time.Instant.now());
 
         when(recipeStoreService.findCachedRecipes("hash-abc123")).thenReturn(Optional.of(cached));
 
@@ -418,7 +421,62 @@ class DebugControllerTest {
 
         assertThat(response.getStatusCode()).isEqualTo(org.springframework.http.HttpStatus.OK);
         assertThat(response.getBody()).isInstanceOf(RecipeResponse.class);
-        verify(recipeStoreService).storeValidRecipes(anyString(), anyString(), org.mockito.ArgumentMatchers.any());
+        verify(recipeStoreService).storeValidRecipes(anyString(), anyString(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    @DisplayName("testTransform: an old cache entry whose page changed is re-extracted and replaced")
+    void testTransformStaleEntryReExtracts() throws Exception {
+        String url = "https://example.com/recipes";
+        RecipeRequest request = new RecipeRequest(
+                url, null, null, "json", "auto",
+                null, false, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null
+        );
+        String htmlContent = "<html><body>Changed recipe</body></html>";
+        Recipe recipe = createTestRecipe("Changed");
+        RecipeStoreService.CachedRecipes cached = RecipeStoreService.CachedRecipes.valid(
+                List.of(createTestRecipe("Old")), "fp-old", java.time.Instant.parse("2020-01-01T00:00:00Z"));
+
+        when(recipeStoreService.findCachedRecipes("hash-abc123")).thenReturn(Optional.of(cached));
+        when(htmlExtractor.extractHtml(url, null)).thenReturn(htmlContent);
+        when(pageFingerprintService.fingerprint(net.shamansoft.cookbook.html.PageContent.html(htmlContent)))
+                .thenReturn("fp-new");
+        when(htmlPreprocessor.process(htmlContent, url)).thenReturn(new HtmlCleaner.Results(
+                htmlContent, htmlContent.length(), htmlContent.length(), 0.0, Strategy.DISABLED, "Strategy: DISABLED"));
+        when(transformer.transform(htmlContent, url)).thenReturn(Transformer.Response.recipe(recipe));
+
+        ResponseEntity<?> response = controller.testTransform(request);
+
+        assertThat(response.getStatusCode()).isEqualTo(org.springframework.http.HttpStatus.OK);
+        verify(htmlExtractor).extractHtml(url, null);
+        verify(recipeStoreService).storeValidRecipes(org.mockito.ArgumentMatchers.eq("hash-abc123"),
+                org.mockito.ArgumentMatchers.eq(url), org.mockito.ArgumentMatchers.eq(List.of(recipe)),
+                org.mockito.ArgumentMatchers.eq("fp-new"), org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    @DisplayName("testTransform: provided text with the entry's fingerprint reuses the entry")
+    void testTransformProvidedTextMatchReuses() throws Exception {
+        String url = "https://example.com/recipes";
+        String text = "<html><body>Same recipe</body></html>";
+        RecipeRequest request = new RecipeRequest(
+                url, text, null, "json", "auto",
+                null, true, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null
+        );
+        RecipeStoreService.CachedRecipes cached = RecipeStoreService.CachedRecipes.invalid("fp-same", null);
+
+        when(recipeStoreService.findCachedRecipes("hash-abc123")).thenReturn(Optional.of(cached));
+        when(pageFingerprintService.fingerprint(net.shamansoft.cookbook.html.PageContent.html(text)))
+                .thenReturn("fp-same");
+
+        ResponseEntity<?> response = controller.testTransform(request);
+
+        RecipeResponse body = (RecipeResponse) response.getBody();
+        assertThat(body.getMetadata().getCacheHit()).isTrue();
+        assertThat(body.isRecipe()).isFalse();
+        verify(transformer, never()).transform(anyString(), anyString());
     }
 
     @Test
@@ -609,8 +667,8 @@ class DebugControllerTest {
 
         controller.testTransform(request);
 
-        verify(recipeStoreService, never()).storeValidRecipes(anyString(), anyString(), any());
-        verify(recipeStoreService, never()).storeInvalidRecipe(anyString(), anyString());
+        verify(recipeStoreService, never()).storeValidRecipes(anyString(), anyString(), any(), any(), any());
+        verify(recipeStoreService, never()).storeInvalidRecipe(anyString(), anyString(), any(), any());
     }
 
     @Test
@@ -626,7 +684,7 @@ class DebugControllerTest {
         controller.testTransform(request);
 
         verify(recipeStoreService, never()).findCachedRecipes(anyString());
-        verify(recipeStoreService, never()).storeValidRecipes(anyString(), anyString(), any());
+        verify(recipeStoreService, never()).storeValidRecipes(anyString(), anyString(), any(), any(), any());
     }
 
     @Test
@@ -644,7 +702,7 @@ class DebugControllerTest {
         controller.testTransform(request);
 
         verify(recipeStoreService, never()).findCachedRecipes(anyString());
-        verify(recipeStoreService, never()).storeValidRecipes(anyString(), anyString(), any());
+        verify(recipeStoreService, never()).storeValidRecipes(anyString(), anyString(), any(), any(), any());
     }
 
     private static RecipeRequest markdownRequest(String url, String text, Float temperature, String contentFormat) {

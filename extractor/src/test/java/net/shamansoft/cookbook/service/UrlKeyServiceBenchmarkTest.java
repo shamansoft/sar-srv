@@ -15,14 +15,14 @@ import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-class ContentHashServiceBenchmarkTest {
+class UrlKeyServiceBenchmarkTest {
 
     private final Random random = new Random();
-    private ContentHashService contentHashService;
+    private UrlKeyService urlKeyService;
 
     @BeforeEach
     void setUp() {
-        contentHashService = new ContentHashService();
+        urlKeyService = new UrlKeyService();
     }
 
     @Test
@@ -31,7 +31,7 @@ class ContentHashServiceBenchmarkTest {
         String typicalRecipeUrl = "https://www.allrecipes.com/recipe/213742/cheesy-chicken-broccoli-casserole/?utm_source=google&utm_medium=cpc&utm_campaign=recipe";
 
         long startTime = System.nanoTime();
-        String hash = contentHashService.generateContentHash(typicalRecipeUrl);
+        String hash = urlKeyService.generateUrlKey(typicalRecipeUrl);
         long endTime = System.nanoTime();
 
         long durationMs = (endTime - startTime) / 1_000_000;
@@ -51,7 +51,7 @@ class ContentHashServiceBenchmarkTest {
         List<String> hashes = new ArrayList<>();
 
         for (String url : urls) {
-            hashes.add(contentHashService.generateContentHash(url));
+            hashes.add(urlKeyService.generateUrlKey(url));
         }
 
         long endTime = System.nanoTime();
@@ -70,7 +70,7 @@ class ContentHashServiceBenchmarkTest {
         String url = "https://example.com/recipe/" + random.nextInt(1000) + "?param=value&utm_source=test";
 
         long startTime = System.nanoTime();
-        String hash = contentHashService.generateContentHash(url);
+        String hash = urlKeyService.generateUrlKey(url);
         long endTime = System.nanoTime();
 
         long durationMs = (endTime - startTime) / 1_000_000;
@@ -92,7 +92,7 @@ class ContentHashServiceBenchmarkTest {
         List<CompletableFuture<String>> futures = new ArrayList<>();
         for (String url : urls) {
             CompletableFuture<String> future = CompletableFuture.supplyAsync(() ->
-                    contentHashService.generateContentHash(url), executor);
+                    urlKeyService.generateUrlKey(url), executor);
             futures.add(future);
         }
 
@@ -118,8 +118,8 @@ class ContentHashServiceBenchmarkTest {
     void shouldDemonstrateCachePerformanceBenefits() {
         String url = "https://example.com/recipe?utm_source=test&param=value";
 
-        String hash1 = contentHashService.generateContentHash(url);
-        String hash2 = contentHashService.generateContentHash(url);
+        String hash1 = urlKeyService.generateUrlKey(url);
+        String hash2 = urlKeyService.generateUrlKey(url);
 
         assertThat(hash1).isEqualTo(hash2);
     }
@@ -139,7 +139,7 @@ class ContentHashServiceBenchmarkTest {
         largeUrl.append("&utm_source=test&utm_medium=cpc&fbclid=123456789");
 
         long startTime = System.nanoTime();
-        String hash = contentHashService.generateContentHash(largeUrl.toString());
+        String hash = urlKeyService.generateUrlKey(largeUrl.toString());
         long endTime = System.nanoTime();
 
         long durationMs = (endTime - startTime) / 1_000_000;
@@ -165,7 +165,7 @@ class ContentHashServiceBenchmarkTest {
 
         for (String urlPattern : urlPatterns) {
             long startTime = System.nanoTime();
-            String hash = contentHashService.generateContentHash(urlPattern);
+            String hash = urlKeyService.generateUrlKey(urlPattern);
             long endTime = System.nanoTime();
 
             long durationMs = (endTime - startTime) / 1_000_000;

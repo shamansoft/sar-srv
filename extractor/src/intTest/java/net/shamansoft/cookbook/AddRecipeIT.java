@@ -11,7 +11,7 @@ import net.shamansoft.cookbook.dto.Request;
 import net.shamansoft.cookbook.repository.FirestoreRecipeRepository;
 import net.shamansoft.cookbook.repository.firestore.model.StoredRecipe;
 import net.shamansoft.cookbook.security.TokenEncryptionService;
-import net.shamansoft.cookbook.service.ContentHashService;
+import net.shamansoft.cookbook.service.UrlKeyService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -74,7 +74,7 @@ class AddRecipeIT {
     @Autowired
     private FirestoreRecipeRepository recipeRepository;
     @Autowired
-    private ContentHashService contentHashService;
+    private UrlKeyService urlKeyService;
 
     @DynamicPropertySource
     static void configureProperties(DynamicPropertyRegistry registry) {
@@ -424,7 +424,7 @@ class AddRecipeIT {
 
         // AND: Recipe is already cached in Firestore
         String testUrl = "https://example.com/cached-recipe";
-        String contentHash = contentHashService.generateContentHash(testUrl);
+        String contentHash = urlKeyService.generateUrlKey(testUrl);
 
         String cachedRecipeJson = """
                 [{"is_recipe":true,"schema_version":"1.0.0","recipe_version":"1.0.0",\
@@ -447,7 +447,7 @@ class AddRecipeIT {
         recipeRepository.save(cachedRecipe).join();
 
         // Verify it was saved
-        Optional<StoredRecipe> verifyStored = recipeRepository.findByContentHash(contentHash).join();
+        Optional<StoredRecipe> verifyStored = recipeRepository.findByUrlKey(contentHash).join();
         assertThat(verifyStored).isPresent();
 
         String sampleHtml = "<html><body><h1>This should not be processed</h1></body></html>";
@@ -634,8 +634,8 @@ class AddRecipeIT {
         assertThat(response.getBody().isRecipe()).isTrue();
 
         // Get the recipe from Firestore to verify post-processing fields
-        String contentHash = contentHashService.generateContentHash(testUrl);
-        Optional<StoredRecipe> storedRecipe = recipeRepository.findByContentHash(contentHash).join();
+        String contentHash = urlKeyService.generateUrlKey(testUrl);
+        Optional<StoredRecipe> storedRecipe = recipeRepository.findByUrlKey(contentHash).join();
         assertThat(storedRecipe).isPresent();
 
         // Verify the stored JSON contains post-processing fields
