@@ -187,6 +187,55 @@ class FirestoreRecipeSaveBillingIntegrationTest {
     }
 
     @Test
+    void concurrentRequestsForAnExpiredReservationGiveOneTakeover() throws Exception {
+        UUID original = reserve(page, 2, 10).reservation().opId();
+
+        billing = billingAt("2026-07-01T00:14:00Z");
+        var first = billing.reserve(userId, page, UserTier.FREE, 2, 10);
+        var second = billing.reserve(userId, page, UserTier.FREE, 2, 10);
+
+        var results = List.of(first.get(), second.get());
+        assertThat(results).extracting(FirestoreRecipeSaveBilling.Authorization::disposition)
+                .containsExactlyInAnyOrder(TAKEOVER, JOIN);
+        assertThat(results.get(0).reservation().opId())
+                .isEqualTo(results.get(1).reservation().opId())
+                .isNotEqualTo(original);
+        assertThat(count("20260630")).isEqualTo(1);
+        assertThat(count("202606")).isEqualTo(1);
+        assertThat(count("20260701")).isNull();
+        assertThat(count("202607")).isNull();
+    }
+
+    @Test
+    void staleSettleRacingATakeoverLetsExactlyOneWin() throws Exception {
+        for (int round = 0; round < 5; round++) {
+            String racedPage = newPageKey();
+            billing = billingAt("2026-06-30T23:59:00Z");
+            UUID stale = reserve(racedPage, 100, 100).reservation().opId();
+
+            billing = billingAt("2026-07-01T00:14:00Z");
+            var settle = billing.settle(userId, racedPage, stale, SPEND);
+            var takeover = billing.reserve(userId, racedPage, UserTier.FREE, 100, 100);
+
+            boolean settled;
+            try {
+                settle.get();
+                settled = true;
+            } catch (java.util.concurrent.ExecutionException e) {
+                assertThat(e).hasRootCauseMessage("Recipe save reservation belongs to another operation");
+                settled = false;
+            }
+            var disposition = takeover.get().disposition();
+            // The settle wins and the reserve starts a new save, or the takeover wins and the settle fails.
+            assertThat(settled).isNotEqualTo(disposition == TAKEOVER);
+            assertThat(ledger(stale).exists()).isEqualTo(settled);
+            if (settled) {
+                assertThat(disposition).isEqualTo(ACQUIRED);
+            }
+        }
+    }
+
+    @Test
     void settleWritesOneLedgerEntryDeletesTheReservationAndIsIdempotent() throws Exception {
         account().set(Map.of("availableCredits", 1L)).get();
         UUID opId = reserve(page, 0, 10).reservation().opId();
