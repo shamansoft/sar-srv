@@ -7,6 +7,7 @@ import net.shamansoft.cookbook.html.PageContent;
 import net.shamansoft.cookbook.html.strategy.ContentFilterStrategy;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectMapper;
 
 import java.util.List;
 
@@ -28,7 +29,7 @@ class PageFingerprintServiceTest {
         config.getContentFilter().setMinOutputSize(100);
         HtmlCleaner cleaner = new HtmlCleaner(config, new SimpleMeterRegistry(),
                 List.of(new ContentFilterStrategy(config)), mock(DumpService.class));
-        service = new PageFingerprintService(cleaner);
+        service = new PageFingerprintService(cleaner, new ObjectMapper());
     }
 
     private static String page(String head, String extra) {
@@ -77,5 +78,42 @@ class PageFingerprintServiceTest {
     void nullContentIsFingerprintedAsEmpty() {
         assertThat(service.fingerprint(PageContent.markdown(null)))
                 .isEqualTo(service.fingerprint(PageContent.markdown("")));
+    }
+
+    private static String jsonLd(String json) {
+        return "<script type=\"application/ld+json\">" + json + "</script>";
+    }
+
+    private static final String RECIPE_LD = "{\"@context\":\"https://schema.org\",\"@type\":\"Recipe\","
+            + "\"name\":\"Pancakes\",\"recipeYield\":\"4\"}";
+
+    @Test
+    void recipeJsonLdChangeChangesTheFingerprint() {
+        String a = service.fingerprint(PageContent.html(page(jsonLd(RECIPE_LD), "")));
+        String b = service.fingerprint(PageContent.html(page(jsonLd(RECIPE_LD.replace("\"4\"", "\"6\"")), "")));
+
+        assertThat(a).isNotEqualTo(b);
+    }
+
+    @Test
+    void recipeInGraphOrWithTypeArrayCounts() {
+        String graph = "{\"@graph\":[{\"@type\":\"WebPage\"},{\"@type\":[\"Recipe\",\"Thing\"],\"name\":\"%s\"}]}";
+
+        String a = service.fingerprint(PageContent.html(page(jsonLd(graph.formatted("Pancakes")), "")));
+        String b = service.fingerprint(PageContent.html(page(jsonLd(graph.formatted("Waffles")), "")));
+
+        assertThat(a).isNotEqualTo(b);
+    }
+
+    @Test
+    void otherScriptsAndNonRecipeJsonLdDoNotChangeTheFingerprint() {
+        String breadcrumbs = "{\"@type\":\"BreadcrumbList\",\"itemListElement\":[\"%s\"]}";
+        String a = service.fingerprint(PageContent.html(page(
+                jsonLd(RECIPE_LD) + jsonLd(breadcrumbs.formatted("Home")) + "<script>var nonce='a1'</script>", "")));
+        String b = service.fingerprint(PageContent.html(page(
+                jsonLd(RECIPE_LD) + jsonLd(breadcrumbs.formatted("Start")) + "<script>var nonce='b2'</script>"
+                        + jsonLd("{ not json"), "")));
+
+        assertThat(a).isEqualTo(b);
     }
 }
