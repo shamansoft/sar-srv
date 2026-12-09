@@ -323,6 +323,52 @@ class RecipeServiceCreateRecipeTest {
     }
 
     @Test
+    @DisplayName("Extension HTML is checked against a recent entry's fingerprint and re-extracted when it differs")
+    void extensionHtmlWithChangedFingerprintReExtractsDespiteRecentEntry() throws Exception {
+        Recipe cachedRecipe = createTestRecipe();
+        Recipe freshRecipe = createTestRecipe();
+        when(storageService.getStorageInfo(USER_ID)).thenReturn(mockStorageInfo);
+        when(urlKeyService.generateUrlKey(URL)).thenReturn(HASH);
+        when(recipeStoreService.findCachedRecipes(HASH)).thenReturn(Optional.of(RecipeStoreService.CachedRecipes
+                .valid(List.of(cachedRecipe), "fp-old", Instant.now().minusSeconds(60))));
+        when(htmlExtractor.extractHtml(URL, SOURCE_HTML)).thenReturn(EXTRACTED_HTML);
+        when(pageFingerprintService.fingerprint(PageContent.html(EXTRACTED_HTML))).thenReturn("fp-new");
+        when(transformer.transform(EXTRACTED_HTML, URL)).thenReturn(Transformer.Response.recipe(freshRecipe));
+        when(validationService.toYaml(any(Recipe.class))).thenReturn(YAML);
+        when(driveService.generateFileName(TITLE)).thenReturn(FILE_NAME);
+        when(driveService.uploadRecipeYaml(ACCESS_TOKEN, FOLDER_ID, FILE_NAME, YAML))
+                .thenReturn(new DriveService.UploadResult(FILE_ID, FILE_URL));
+
+        RecipeResponse response = recipeService.createRecipe(USER_ID, URL, SOURCE_HTML, Compression.NONE, TITLE);
+
+        assertThat(response.isRecipe()).isTrue();
+        verify(transformer).transform(EXTRACTED_HTML, URL);
+        verify(recipeStoreService).storeValidRecipes(eq(HASH), eq(URL), eq(List.of(freshRecipe)), eq("fp-new"), any());
+    }
+
+    @Test
+    @DisplayName("HTML that fails to decompress counts as not provided: a recent entry is reused without a fetch")
+    void decompressionFailureCountsAsNotProvided() throws Exception {
+        Recipe cachedRecipe = createTestRecipe();
+        when(storageService.getStorageInfo(USER_ID)).thenReturn(mockStorageInfo);
+        when(urlKeyService.generateUrlKey(URL)).thenReturn(HASH);
+        when(compressor.decompress(SOURCE_HTML)).thenThrow(new IOException("not gzip"));
+        when(recipeStoreService.findCachedRecipes(HASH)).thenReturn(Optional.of(RecipeStoreService.CachedRecipes
+                .valid(List.of(cachedRecipe), "fp-old", Instant.now().minusSeconds(60))));
+        when(validationService.toYaml(cachedRecipe)).thenReturn(YAML);
+        when(driveService.generateFileName(TITLE)).thenReturn(FILE_NAME);
+        when(driveService.uploadRecipeYaml(ACCESS_TOKEN, FOLDER_ID, FILE_NAME, YAML))
+                .thenReturn(new DriveService.UploadResult(FILE_ID, FILE_URL));
+
+        RecipeResponse response = recipeService.createRecipe(USER_ID, URL, SOURCE_HTML, Compression.BASE64_GZIP, TITLE);
+
+        assertThat(response.isRecipe()).isTrue();
+        verify(htmlExtractor, never()).extractHtml(any(), any());
+        verify(pageFingerprintService, never()).fingerprint(any());
+        verify(transformer, never()).transform(anyString(), anyString());
+    }
+
+    @Test
     @DisplayName("Should throw StorageNotConnectedException when storage not configured")
     void shouldThrowWhenStorageNotConfigured() throws IOException {
         when(storageService.getStorageInfo(USER_ID))
