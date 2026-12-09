@@ -43,16 +43,8 @@ public class RecipeStoreService {
      * (null when unknown; see {@link StoredRecipe#effectiveExtractedAt()}).
      */
     public record CachedRecipes(boolean valid, List<Recipe> recipes, String pageFingerprint, Instant extractedAt) {
-        public static CachedRecipes valid(List<Recipe> recipes) {
-            return valid(recipes, null, null);
-        }
-
         public static CachedRecipes valid(List<Recipe> recipes, String pageFingerprint, Instant extractedAt) {
             return new CachedRecipes(true, recipes, pageFingerprint, extractedAt);
-        }
-
-        public static CachedRecipes invalid() {
-            return invalid(null, null);
         }
 
         public static CachedRecipes invalid(String pageFingerprint, Instant extractedAt) {
