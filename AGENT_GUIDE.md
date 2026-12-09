@@ -188,7 +188,7 @@ Controllers → Services → Repositories/Clients
 - `RecipePostProcessor` - Populates deterministic fields (schemaVersion, recipeVersion, dateCreated, source URL) after validation
 - `RecipeStoreService` - Recipe caching with configurable timeouts
 - `UrlKeyService` - Extraction cache key: SHA-256 of the normalized URL (tracking parameters removed)
-- `PageFingerprintService` - Extraction cache page fingerprint: SHA-256 of the page after `CONTENT_FILTER` cleanup (Markdown as is)
+- `PageFingerprintService` - Extraction cache page fingerprint: SHA-256 of the page after `CONTENT_FILTER` cleanup plus the text of its Recipe JSON-LD scripts (Markdown as is)
 - `HtmlExtractor` - HTML source selection: `extractHtml()` uses provided HTML or fetches from URL (jsoup only, `POST /v1/recipes`); `fetchWithFallback()` fetches with jsoup, then markdown.new if blocked, returning `PageContent` (HTML or MARKDOWN; `POST /v1/recipes/url`)
 - `HtmlFetcher` (jsoup) / `MarkdownNewClientImpl` (markdown.new) - `UrlContentFetcher` implementations; `BlockedPageDetector` flags challenge pages and near-empty pages
 - `RecipePageScreen` - Jev (TypeSafe) page screen, called by `AdaptiveCleaningTransformerService` before any Gemini call: for `STRUCTURED_DATA` → `SECTION_BASED` → `CONTENT_FILTER` (probed with `HtmlCleaner.tryStrategy`, no metrics), one Jev request per non-empty output (its text via `PageText`) asks `complete` (Noul), `ingredients` (Choice: list/prose/none) and `steps` (Noul). The first output with `complete >= threshold` goes to Gemini (recorded via `HtmlCleaner.recordResult`). If none is complete, the whole page's text is judged: no ingredients (`P(none) >= threshold`) and no steps (`<= 1 - threshold`) returns `Response.notRecipeByScreen` without Gemini, which `RecipeService` does **not** cache (`Response.cacheable() == false`). Otherwise, on any error, or past `time-budget-ms`, the cleaner cascade and Gemini adaptive retry run as before. Texts are cut at `max-text-bytes` UTF-8; a cut whole page is never "not a recipe". Off without `COOKBOOK_TYPESAFE_API_KEY`; config `cookbook.typesafe.*` (threshold 0.8, model pinned to `jev-1.14.0`); metric `recipe.page_screen{verdict,strategy}`
@@ -284,7 +284,7 @@ Recipe caching system with configurable timeouts:
 - **Save timeout**: 5000ms (allow time for write operations)
 - **Count timeout**: 1000ms (for pagination/statistics)
 - **Cache key**: SHA-256 of the normalized URL (`UrlKeyService`); each entry also stores `pageFingerprint` and `extractedAt`
-- **Reuse rules**: provided HTML reuses an entry only when the page fingerprint matches; a URL-only request reuses it while it is less than three calendar months old (UTC), otherwise loads the page and compares fingerprints. A changed page is extracted again and replaces the entry
+- **Reuse rules**: provided HTML reuses an entry only when the page fingerprint matches; a URL-only request reuses it while it is less than three calendar months old (UTC), otherwise loads the page and compares fingerprints. A changed page is extracted again and replaces the entry. A failed refresh, or a not-a-recipe verdict from a page not checked for blocking (plain fetch or markdown.new), keeps the existing valid entry
 - **Retry logic**: Configurable via `RECIPE_LLM_RETRY` (default: 1)
 
 ### Recipe Post-Processing

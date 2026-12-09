@@ -233,6 +233,10 @@ public class RecipeService {
      *       (UTC). Otherwise load the page and compare fingerprints as above.</li>
      * </ul>
      * A reused entry keeps its {@code extractedAt}; checking the page never changes it.
+     * <p>
+     * A stale entry is also returned unchanged, with nothing written, when the refresh fails (the page load, the
+     * fingerprint or the extraction throws), or when a valid entry would be replaced by a not-a-recipe verdict from
+     * a page that was not checked for blocking (a plain fetch, or markdown.new output).
      */
     CachedExtraction createOrGetCached(String url, PageSource source) throws IOException {
         String urlKey = urlKeyService.generateUrlKey(url);
