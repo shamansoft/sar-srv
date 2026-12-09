@@ -167,8 +167,9 @@ public class RecipeService {
     /**
      * Writes an extracted recipe to the user's folder, stamped with {@code extracted_at} and
      * {@code source_hash} and tagged with the page output it came from. Saving a recipe with the same file
-     * name overwrites the existing file, so that file's {@code date_created} and the user's own data in it
-     * ({@code user_tags}, {@code user_notes}) are carried over: extraction never sets or clears them.
+     * name overwrites the existing file. That file's {@code date_created} replaces the extraction date, and
+     * the user's own data in it ({@code user_tags}, {@code user_notes}), which extraction never sets, is
+     * carried over.
      */
     private RecipeItemResult uploadRecipe(StorageProvider provider, StorageInfo storage, Recipe recipe, String title,
                                           StorageProvider.SourceTag source) {
