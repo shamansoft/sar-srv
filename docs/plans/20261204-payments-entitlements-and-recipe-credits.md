@@ -12,8 +12,8 @@
 - [ ] Build test-mode purchase processing and ledger reconciliation.
 - [ ] Prove page-level credit saves across Google Drive and Dropbox.
   - [ ] Test read-after-write consistency of exact lookups: a Drive `appProperties` query by source and a Dropbox `get_metadata` call on a source-derived path.
-  - [ ] Re-key the reservation store by user and page instead of a client save ID, and delete reservations once settled.
-  - [ ] Write `extracted_at` and `source_hash` to recipe files, and name new Dropbox files by source.
+  - [x] Re-key the reservation store by user and page instead of a client save ID, and delete reservations once settled.
+  - [x] Write `extracted_at` and `source_hash` to recipe files, and name new Dropbox files by source.
   - [ ] Fingerprint the extraction cache by page content (next PR; see "Extraction cache fingerprinting").
 - [ ] Add expiring subscriptions and validate renewals and reversals.
 - [ ] Qualify additional checkout providers.
@@ -120,3 +120,17 @@ Use Java 25 for backend validation. Run `./gradlew :cookbook:test` and `./gradle
 - Rejected title-based verification, automatic release by age, fixed per-document throughput assumptions, and deliberately tolerating lost or double credits. A conflict requests verification. A timeout keeps the operation recoverable. Measured contention can reopen the DB decision.
 - The product requirement supersedes the initial Drive-only, single-output pilot proposal. Both providers must pass recovery tests, and one page save can produce multiple files for one credit.
 - December 8, 2026: SAR stores no per-user recipe index, copy, or history. A Cloud Storage copy and a Firestore index were rejected because the user owns the recipes and their storage. A 24-hour save record was dropped unless lookup testing shows it is needed.
+
+## Implementation decisions
+
+Choices made on December 8, 2026 that the sections above leave open.
+
+- Page keys are domain-separated: SHA-256 of `url\n` plus the normalized URL, or `content\n` plus the submitted text. A page key never equals a `recipe_store` document ID.
+- `POST /v1/recipes/custom` keys the page by the submitted text, even when the request includes a URL.
+- Taking over an expired reservation issues a new operation ID, so a settle from the stale holder fails. The reservation keeps its original `authorizedAt` and quota windows.
+- A ledger entry holds `type`, `funding`, `amount` (1 for free or purchased funding, 0 for unlimited), the day and month window keys, `authorizedAt` and `settledAt`. It holds no page key.
+- `source_hash` also leaves out `schema_version`, `recipe_version` and `metadata.source`, which SAR sets. It ignores null and empty values, so the hash survives a YAML round trip.
+- `extracted_at` is written in whole UTC seconds.
+- Every Drive recipe file gets `sarOutput`, starting at 1, including single-recipe pages. Drive file names are unchanged.
+- A save now carries over the overwritten file's `date_created`. Before this change it carried over only user tags and notes.
+- The save path still finds the file to overwrite by name, so the page lookups are not used yet. Until they are, re-grabbing a page saved to Dropbox under an old title-only name creates a new file with the page suffix.
