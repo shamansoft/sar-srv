@@ -64,7 +64,7 @@ class RecipeServiceUpdateTest {
 
     private StorageProvider provider;
     private StorageService storageService;
-    private ContentHashService contentHashService;
+    private UrlKeyService urlKeyService;
     private RecipeStoreService recipeStoreService;
     private RecipeService service;
     private final RecipeParser parser = new RecipeParser();
@@ -85,13 +85,14 @@ class RecipeServiceUpdateTest {
         when(provider.getFileMetadata(TOKEN, FILE_ID))
                 .thenReturn(new GoogleDrive.DriveFileMetadata(FILE_ID, "pancakes.yaml", "application/x-yaml", MODIFIED));
 
-        contentHashService = mock(ContentHashService.class);
+        urlKeyService = mock(UrlKeyService.class);
         recipeStoreService = mock(RecipeStoreService.class);
-        service = new RecipeService(contentHashService, resolver, storageService,
+        service = new RecipeService(urlKeyService, resolver, storageService,
                 recipeStoreService, parser, new RecipeMapper(), mock(HtmlExtractor.class),
                 mock(Compressor.class), mock(Transformer.class), new RecipeValidationService(),
                 mock(GeminiRestTransformer.class),
-                new RecipePostProcessor("1.0.0", Clock.systemUTC(), new RecipeAdjustmentService()));
+                new RecipePostProcessor("1.0.0", Clock.systemUTC(), new RecipeAdjustmentService()),
+                org.mockito.Mockito.mock(PageFingerprintService.class), java.time.Clock.systemUTC());
     }
 
     private String writtenYaml() {
@@ -286,9 +287,9 @@ class RecipeServiceUpdateTest {
 
     @Test
     void createRecipe_overwritingFileKeepsItsUserNotes() throws Exception {
-        when(contentHashService.generateContentHash(anyString())).thenReturn("hash");
+        when(urlKeyService.generateUrlKey(anyString())).thenReturn("hash");
         when(recipeStoreService.findCachedRecipes("hash"))
-                .thenReturn(Optional.of(RecipeStoreService.CachedRecipes.valid(List.of(extracted()))));
+                .thenReturn(Optional.of(RecipeStoreService.CachedRecipes.valid(List.of(extracted()), null, java.time.Instant.now())));
         when(provider.generateFileName("Pancakes")).thenReturn("pancakes.yaml");
         when(provider.findRecipeYaml(TOKEN, "folder", "pancakes.yaml"))
                 .thenReturn(Optional.of(STORED_YAML + "user_notes: \"Less sugar\"\n"));
@@ -304,9 +305,9 @@ class RecipeServiceUpdateTest {
 
     @Test
     void createRecipe_overwritingFileKeepsItsUserTags() throws Exception {
-        when(contentHashService.generateContentHash(anyString())).thenReturn("hash");
+        when(urlKeyService.generateUrlKey(anyString())).thenReturn("hash");
         when(recipeStoreService.findCachedRecipes("hash"))
-                .thenReturn(Optional.of(RecipeStoreService.CachedRecipes.valid(List.of(extracted()))));
+                .thenReturn(Optional.of(RecipeStoreService.CachedRecipes.valid(List.of(extracted()), null, java.time.Instant.now())));
         when(provider.generateFileName("Pancakes")).thenReturn("pancakes.yaml");
         when(provider.findRecipeYaml(TOKEN, "folder", "pancakes.yaml"))
                 .thenReturn(Optional.of(STORED_YAML + "user_tags:\n- \"weeknight\"\n"));
@@ -322,9 +323,9 @@ class RecipeServiceUpdateTest {
 
     @Test
     void createRecipe_failedLookupOfExistingFileStillSaves() throws Exception {
-        when(contentHashService.generateContentHash(anyString())).thenReturn("hash");
+        when(urlKeyService.generateUrlKey(anyString())).thenReturn("hash");
         when(recipeStoreService.findCachedRecipes("hash"))
-                .thenReturn(Optional.of(RecipeStoreService.CachedRecipes.valid(List.of(extracted()))));
+                .thenReturn(Optional.of(RecipeStoreService.CachedRecipes.valid(List.of(extracted()), null, java.time.Instant.now())));
         when(provider.generateFileName("Pancakes")).thenReturn("pancakes.yaml");
         when(provider.findRecipeYaml(TOKEN, "folder", "pancakes.yaml"))
                 .thenThrow(new IllegalStateException("drive 503"));

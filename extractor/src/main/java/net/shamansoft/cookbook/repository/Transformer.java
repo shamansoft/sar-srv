@@ -25,6 +25,8 @@ public class Transformer {
                 .isValid(Boolean.TRUE.equals(document.getBoolean("valid")))
                 .createdAt(toInstant(document.get("createdAt")))
                 .lastUpdatedAt(toInstant(document.get("lastUpdatedAt")))
+                .pageFingerprint(document.getString("pageFingerprint"))
+                .extractedAt(toInstant(document.get("extractedAt")))
                 .version(Optional.ofNullable(document.getLong("version")).orElse(0L))
                 .build();
     }

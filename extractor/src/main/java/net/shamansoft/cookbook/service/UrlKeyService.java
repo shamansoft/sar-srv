@@ -10,13 +10,19 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
+/**
+ * Builds the key of the extraction cache ({@code recipe_store}): a SHA-256 of the normalized URL with tracking
+ * parameters and the fragment removed. It identifies the page, not its content; {@link PageFingerprintService}
+ * fingerprints the content.
+ */
 @Service
 @Slf4j
-public class ContentHashService {
+public class UrlKeyService {
 
     private static final List<String> TRACKING_PARAMETERS = Arrays.asList(
             "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content",
@@ -26,7 +32,7 @@ public class ContentHashService {
     private final ConcurrentMap<String, String> hashCache = new ConcurrentHashMap<>();
 
     @NonNull
-    public String generateContentHash(String url) {
+    public String generateUrlKey(String url) {
         if (url == null || url.trim().isEmpty()) {
             throw new IllegalArgumentException("URL cannot be null or empty");
         }
@@ -50,8 +56,8 @@ public class ContentHashService {
 
             return hash;
         } catch (Exception e) {
-            log.error("Failed to generate hash for URL: {}", url, e);
-            throw new RuntimeException("Failed to generate content hash", e);
+            log.error("Failed to generate URL key for URL: {}", url, e);
+            throw new RuntimeException("Failed to generate URL key", e);
         }
     }
 
@@ -89,19 +95,13 @@ public class ContentHashService {
     }
 
     private String generateSha256Hash(String input) throws NoSuchAlgorithmException {
+        return sha256Hex(input);
+    }
+
+    /** Lower-case hex SHA-256 of the UTF-8 bytes of {@code input}. */
+    static String sha256Hex(String input) throws NoSuchAlgorithmException {
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
-        byte[] hashBytes = digest.digest(input.getBytes(StandardCharsets.UTF_8));
-
-        StringBuilder hexString = new StringBuilder();
-        for (byte b : hashBytes) {
-            String hex = Integer.toHexString(0xff & b);
-            if (hex.length() == 1) {
-                hexString.append('0');
-            }
-            hexString.append(hex);
-        }
-
-        return hexString.toString();
+        return HexFormat.of().formatHex(digest.digest(input.getBytes(StandardCharsets.UTF_8)));
     }
 
     public void clearCache() {

@@ -60,7 +60,7 @@ class FirestoreRecipeRepositoryIntegrationTest {
         assertThatCode(() -> saveResult.join()).doesNotThrowAnyException();
 
         // When - Retrieve
-        CompletableFuture<Optional<StoredRecipe>> retrieveResult = repository.findByContentHash("integration-test-hash");
+        CompletableFuture<Optional<StoredRecipe>> retrieveResult = repository.findByUrlKey("integration-test-hash");
         Optional<StoredRecipe> retrievedCache = retrieveResult.join();
 
         // Then
@@ -78,10 +78,66 @@ class FirestoreRecipeRepositoryIntegrationTest {
     }
 
     @Test
+    @DisplayName("Round-trips pageFingerprint and extractedAt, keeping the persisted field names")
+    void shouldRoundTripPageFingerprintAndExtractedAt() throws Exception {
+        Instant extractedAt = Instant.parse("2026-11-02T03:04:05.123456Z");
+        StoredRecipe recipe = StoredRecipe.builder()
+                .contentHash("fingerprint-test-key")
+                .sourceUrl("https://example.com/fingerprint-test")
+                .recipesJson("[]")
+                .isValid(true)
+                .pageFingerprint("ab12cd34")
+                .extractedAt(extractedAt)
+                .createdAt(Instant.parse("2026-01-01T00:00:00Z"))
+                .lastUpdatedAt(Instant.parse("2026-01-02T00:00:00Z"))
+                .version(0L)
+                .build();
+
+        repository.save(recipe).join();
+        StoredRecipe retrieved = repository.findByUrlKey("fingerprint-test-key").join().orElseThrow();
+
+        assertThat(retrieved.getPageFingerprint()).isEqualTo("ab12cd34");
+        assertThat(retrieved.getExtractedAt()).isEqualTo(extractedAt);
+        assertThat(retrieved.effectiveExtractedAt()).isEqualTo(extractedAt);
+        assertThat(retrieved.isValid()).isTrue();
+        var raw = firestore.collection("recipe_store").document("fingerprint-test-key").get().get();
+        assertThat(raw.getString("contentHash")).isEqualTo("fingerprint-test-key");
+        assertThat(raw.getString("pageFingerprint")).isEqualTo("ab12cd34");
+    }
+
+    @Test
+    @DisplayName("Reads a legacy document without pageFingerprint or extractedAt")
+    void shouldReadLegacyDocumentWithoutNewFields() throws Exception {
+        com.google.cloud.Timestamp created = com.google.cloud.Timestamp.parseTimestamp("2025-05-01T00:00:00Z");
+        com.google.cloud.Timestamp updated = com.google.cloud.Timestamp.parseTimestamp("2025-06-01T00:00:00Z");
+        firestore.collection("recipe_store").document("legacy-key").set(java.util.Map.of(
+                "contentHash", "legacy-key",
+                "sourceUrl", "https://example.com/legacy",
+                "valid", false,
+                "createdAt", created,
+                "lastUpdatedAt", updated,
+                "version", 0L)).get();
+        firestore.collection("recipe_store").document("legacy-created-only").set(java.util.Map.of(
+                "contentHash", "legacy-created-only",
+                "valid", true,
+                "recipesJson", "[]",
+                "createdAt", created)).get();
+
+        StoredRecipe legacy = repository.findByUrlKey("legacy-key").join().orElseThrow();
+        StoredRecipe createdOnly = repository.findByUrlKey("legacy-created-only").join().orElseThrow();
+
+        assertThat(legacy.getPageFingerprint()).isNull();
+        assertThat(legacy.getExtractedAt()).isNull();
+        assertThat(legacy.isValid()).isFalse();
+        assertThat(legacy.effectiveExtractedAt()).isEqualTo(Instant.parse("2025-06-01T00:00:00Z"));
+        assertThat(createdOnly.effectiveExtractedAt()).isEqualTo(Instant.parse("2025-05-01T00:00:00Z"));
+    }
+
+    @Test
     @DisplayName("Should return empty for non-existent recipe cache")
     void shouldReturnEmptyForNonExistentRecipeCache() {
         // When
-        CompletableFuture<Optional<StoredRecipe>> result = repository.findByContentHash("non-existent-hash");
+        CompletableFuture<Optional<StoredRecipe>> result = repository.findByUrlKey("non-existent-hash");
         Optional<StoredRecipe> recipeCache = result.join();
 
         // Then
@@ -105,8 +161,8 @@ class FirestoreRecipeRepositoryIntegrationTest {
         repository.save(recipe).join();
 
         // When - Check existence
-        CompletableFuture<Boolean> existsResult = repository.existsByContentHash("existence-test-hash");
-        CompletableFuture<Boolean> notExistsResult = repository.existsByContentHash("non-existent-hash");
+        CompletableFuture<Boolean> existsResult = repository.existsByUrlKey("existence-test-hash");
+        CompletableFuture<Boolean> notExistsResult = repository.existsByUrlKey("non-existent-hash");
 
         // Then
         assertThat(existsResult.join()).isTrue();
@@ -130,14 +186,14 @@ class FirestoreRecipeRepositoryIntegrationTest {
         repository.save(recipe).join();
 
         // Verify it exists
-        assertThat(repository.existsByContentHash("delete-test-hash").join()).isTrue();
+        assertThat(repository.existsByUrlKey("delete-test-hash").join()).isTrue();
 
         // When - Delete
-        CompletableFuture<Void> deleteResult = repository.deleteByContentHash("delete-test-hash");
+        CompletableFuture<Void> deleteResult = repository.deleteByUrlKey("delete-test-hash");
         assertThatCode(() -> deleteResult.join()).doesNotThrowAnyException();
 
         // Then - Verify it's gone
-        assertThat(repository.existsByContentHash("delete-test-hash").join()).isFalse();
+        assertThat(repository.existsByUrlKey("delete-test-hash").join()).isFalse();
     }
 
     @Test
@@ -187,7 +243,7 @@ class FirestoreRecipeRepositoryIntegrationTest {
         // When - Multiple concurrent reads
         CompletableFuture<Optional<StoredRecipe>>[] futures = new CompletableFuture[10];
         for (int i = 0; i < 10; i++) {
-            futures[i] = repository.findByContentHash("concurrent-test-hash");
+            futures[i] = repository.findByUrlKey("concurrent-test-hash");
         }
 
         // Wait for all to complete
@@ -221,7 +277,7 @@ class FirestoreRecipeRepositoryIntegrationTest {
 
         // When - Measure retrieval time
         long startTime = System.currentTimeMillis();
-        CompletableFuture<Optional<StoredRecipe>> result = repository.findByContentHash("performance-test-hash");
+        CompletableFuture<Optional<StoredRecipe>> result = repository.findByUrlKey("performance-test-hash");
         Optional<StoredRecipe> retrievedCache = result.join();
         long endTime = System.currentTimeMillis();
         long duration = endTime - startTime;
@@ -253,7 +309,7 @@ class FirestoreRecipeRepositoryIntegrationTest {
         repository.save(updatedRecipe).join();
 
         // Then - Version should be incremented
-        Optional<StoredRecipe> finalResult = repository.findByContentHash("version-test-hash").join();
+        Optional<StoredRecipe> finalResult = repository.findByUrlKey("version-test-hash").join();
         assertThat(finalResult)
                 .isPresent()
                 .get()

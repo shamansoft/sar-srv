@@ -60,7 +60,7 @@ class FirestoreRecipeRepositoryTest {
     }
 
     @Test
-    @DisplayName("findByContentHash should return recipe when document exists")
+    @DisplayName("findByUrlKey should return recipe when document exists")
     void testFindByContentHashSuccess() throws ExecutionException, InterruptedException {
         // Given
         DocumentReference docRef = mock(DocumentReference.class);
@@ -75,7 +75,7 @@ class FirestoreRecipeRepositoryTest {
         when(transformer.documentToRecipeCache(docSnapshot)).thenReturn(testRecipe);
 
         // When
-        CompletableFuture<java.util.Optional<StoredRecipe>> result = repository.findByContentHash(testHash);
+        CompletableFuture<java.util.Optional<StoredRecipe>> result = repository.findByUrlKey(testHash);
 
         // Then
         assertThat(result.get()).isPresent().contains(testRecipe);
@@ -83,7 +83,7 @@ class FirestoreRecipeRepositoryTest {
     }
 
     @Test
-    @DisplayName("findByContentHash should return empty when document not found")
+    @DisplayName("findByUrlKey should return empty when document not found")
     void testFindByContentHashNotFound() throws ExecutionException, InterruptedException {
         // Given
         DocumentReference docRef = mock(DocumentReference.class);
@@ -97,14 +97,14 @@ class FirestoreRecipeRepositoryTest {
         when(docSnapshot.exists()).thenReturn(false);
 
         // When
-        CompletableFuture<java.util.Optional<StoredRecipe>> result = repository.findByContentHash(testHash);
+        CompletableFuture<java.util.Optional<StoredRecipe>> result = repository.findByUrlKey(testHash);
 
         // Then
         assertThat(result.get()).isEmpty();
     }
 
     @Test
-    @DisplayName("findByContentHash should handle Firestore exceptions")
+    @DisplayName("findByUrlKey should handle Firestore exceptions")
     void testFindByContentHashException() throws ExecutionException, InterruptedException {
         // Given
         DocumentReference docRef = mock(DocumentReference.class);
@@ -116,7 +116,7 @@ class FirestoreRecipeRepositoryTest {
         when(future.get()).thenThrow(new RuntimeException("Firestore error"));
 
         // When
-        CompletableFuture<java.util.Optional<StoredRecipe>> result = repository.findByContentHash(testHash);
+        CompletableFuture<java.util.Optional<StoredRecipe>> result = repository.findByUrlKey(testHash);
 
         // Then
         assertThat(result.get()).isEmpty();
@@ -145,7 +145,7 @@ class FirestoreRecipeRepositoryTest {
 
 
     @Test
-    @DisplayName("existsByContentHash should return true when document exists")
+    @DisplayName("existsByUrlKey should return true when document exists")
     void testExistsByContentHashTrue() throws ExecutionException, InterruptedException {
         // Given
         DocumentReference docRef = mock(DocumentReference.class);
@@ -159,14 +159,14 @@ class FirestoreRecipeRepositoryTest {
         when(docSnapshot.exists()).thenReturn(true);
 
         // When
-        CompletableFuture<Boolean> result = repository.existsByContentHash(testHash);
+        CompletableFuture<Boolean> result = repository.existsByUrlKey(testHash);
 
         // Then
         assertThat(result.get()).isTrue();
     }
 
     @Test
-    @DisplayName("existsByContentHash should return false when document not found")
+    @DisplayName("existsByUrlKey should return false when document not found")
     void testExistsByContentHashFalse() throws ExecutionException, InterruptedException {
         // Given
         DocumentReference docRef = mock(DocumentReference.class);
@@ -180,14 +180,14 @@ class FirestoreRecipeRepositoryTest {
         when(docSnapshot.exists()).thenReturn(false);
 
         // When
-        CompletableFuture<Boolean> result = repository.existsByContentHash(testHash);
+        CompletableFuture<Boolean> result = repository.existsByUrlKey(testHash);
 
         // Then
         assertThat(result.get()).isFalse();
     }
 
     @Test
-    @DisplayName("existsByContentHash should return false on exception")
+    @DisplayName("existsByUrlKey should return false on exception")
     void testExistsByContentHashException() throws ExecutionException, InterruptedException {
         // Given
         DocumentReference docRef = mock(DocumentReference.class);
@@ -199,14 +199,14 @@ class FirestoreRecipeRepositoryTest {
         when(future.get()).thenThrow(new RuntimeException("Check failed"));
 
         // When
-        CompletableFuture<Boolean> result = repository.existsByContentHash(testHash);
+        CompletableFuture<Boolean> result = repository.existsByUrlKey(testHash);
 
         // Then
         assertThat(result.get()).isFalse();
     }
 
     @Test
-    @DisplayName("deleteByContentHash should successfully delete recipe")
+    @DisplayName("deleteByUrlKey should successfully delete recipe")
     void testDeleteByContentHashSuccess() throws ExecutionException, InterruptedException {
         // Given
         DocumentReference docRef = mock(DocumentReference.class);
@@ -219,7 +219,7 @@ class FirestoreRecipeRepositoryTest {
         when(future.get()).thenReturn(writeResult);
 
         // When
-        CompletableFuture<Void> result = repository.deleteByContentHash(testHash);
+        CompletableFuture<Void> result = repository.deleteByUrlKey(testHash);
 
         // Then
         assertThat(result.get()).isNull();

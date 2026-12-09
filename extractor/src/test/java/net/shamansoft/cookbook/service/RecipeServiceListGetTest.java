@@ -43,7 +43,7 @@ class RecipeServiceListGetTest {
     private static final String FILE_ID = "file-id-789";
     private static final String YAML = "is_recipe: true\ntitle: Test\n";
 
-    @Mock private ContentHashService contentHashService;
+    @Mock private UrlKeyService urlKeyService;
     @Mock private StorageProvider driveService;
     @Mock private StorageProviderResolver storageProviderResolver;
     @Mock private StorageService storageService;
