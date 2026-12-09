@@ -288,7 +288,7 @@ class RecipeStoreServiceTest {
     @DisplayName("CachedRecipes.valid wraps recipe list")
     void cachedRecipes_validFactory() {
         List<Recipe> recipes = List.of(createTestRecipe("R"));
-        RecipeStoreService.CachedRecipes cached = RecipeStoreService.CachedRecipes.valid(recipes);
+        RecipeStoreService.CachedRecipes cached = RecipeStoreService.CachedRecipes.valid(recipes, null, null);
 
         assertThat(cached.valid()).isTrue();
         assertThat(cached.recipes()).hasSize(1);
@@ -297,7 +297,7 @@ class RecipeStoreServiceTest {
     @Test
     @DisplayName("CachedRecipes.invalid returns empty list")
     void cachedRecipes_invalidFactory() {
-        RecipeStoreService.CachedRecipes cached = RecipeStoreService.CachedRecipes.invalid();
+        RecipeStoreService.CachedRecipes cached = RecipeStoreService.CachedRecipes.invalid(null, null);
 
         assertThat(cached.valid()).isFalse();
         assertThat(cached.recipes()).isEmpty();
