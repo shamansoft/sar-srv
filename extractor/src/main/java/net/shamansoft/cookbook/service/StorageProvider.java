@@ -35,8 +35,9 @@ public interface StorageProvider {
                                                SourceTag source);
 
     /**
-     * Recipe files in the folder that were saved from the page with this key, found by exact lookup.
-     * Files saved before page tagging are not found.
+     * Recipe files in the folder that were saved from the page with this key. Google Drive matches the
+     * {@code sarPageKey} app property; Dropbox lists the folder and matches the page-key suffix in file
+     * names. Neither uses full-text search. Files saved before page tagging are not found.
      */
     List<SourceFile> findRecipeFilesByPage(String accessToken, String folderId, String pageKey);
 
