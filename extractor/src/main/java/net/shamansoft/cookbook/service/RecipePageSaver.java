@@ -12,6 +12,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClientResponseException;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
@@ -29,8 +30,8 @@ import java.util.stream.Collectors;
  *   <li>Each output is matched to the page's existing file by output index (Drive {@code appProperties},
  *       Dropbox name suffix). On Dropbox, an output without a match may claim a title-only file saved
  *       before page suffixes, but only if the {@code source} inside it is the same page.</li>
- *   <li>Re-grab rule: when every output matches a file from a previous save (modified in storage before
- *       this reservation was authorized) with the same {@code source_hash}, extracted less than three
+ *   <li>Re-grab rule: when every output matches a file from a previous save (modified in storage more
+ *       than 5 s before this reservation was authorized) with the same {@code source_hash}, extracted less than three
  *       calendar months ago, and the page has no extra outputs, nothing is written and the reservation is
  *       released (free). Otherwise the files are written and one unit is spent.</li>
  *   <li>A matched file is updated in place (same Drive id or Dropbox path), even when its title changed.
@@ -50,6 +51,14 @@ public class RecipePageSaver {
 
     /** A page re-grabbed this long after its previous extraction is charged even when unchanged. */
     static final int FREE_REGRAB_MONTHS = 3;
+
+    /**
+     * A matched file is a previous save only if storage modified it more than this long before the
+     * reservation was authorized. The margin covers Dropbox's whole-second {@code server_modified} and clock
+     * skew between SAR and the storage provider; a file inside it is treated as written by this reservation,
+     * so the page is charged.
+     */
+    static final Duration PREVIOUS_SAVE_MARGIN = Duration.ofSeconds(5);
 
     private final RecipeParser recipeParser;
     private final RecipeValidationService validationService;
@@ -282,7 +291,7 @@ public class RecipePageSaver {
 
         /**
          * @param reservedAt when this page's reservation was authorized: only a file modified in storage
-         *                   before it is a previous save. A newer file was written under this reservation
+         *                   more than {@link #PREVIOUS_SAVE_MARGIN} before it is a previous save. A newer file was written under this reservation
          *                   (for example an ambiguous write that landed before a takeover), so it is charged.
          */
         boolean unchanged(List<Recipe> stamped, Instant now, Instant reservedAt) {
@@ -295,7 +304,7 @@ public class RecipePageSaver {
                     return false;
                 }
                 Instant modifiedAt = match.file().modifiedAt();
-                if (modifiedAt == null || !modifiedAt.isBefore(reservedAt)) {
+                if (modifiedAt == null || !modifiedAt.isBefore(reservedAt.minus(PREVIOUS_SAVE_MARGIN))) {
                     return false;
                 }
                 String previousHash = match.recipe().metadata().sourceHash();

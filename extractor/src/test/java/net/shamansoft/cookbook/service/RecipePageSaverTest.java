@@ -420,7 +420,7 @@ class RecipePageSaverTest {
     void aFileFromBeforeTheReservationIsAPreviousSaveEvenWithAnOldCacheExtractionTime() throws Exception {
         // A cache hit carries an older extracted_at; what decides "previous save" is the storage time.
         when(save.authorizedAt()).thenReturn(NOW.minusSeconds(30));
-        pageHas(fileModifiedAt("f1", NOW.minusSeconds(31)));
+        pageHas(fileModifiedAt("f1", NOW.minusSeconds(60)));
         when(provider.getFileContent(TOKEN, "f1")).thenReturn(storedUnchanged(pie(), NOW.minusSeconds(86_400 * 60)));
 
         saveAll(pie());
@@ -456,5 +456,47 @@ class RecipePageSaverTest {
         verify(provider, times(1)).getFileContent(TOKEN, "id:old");
         verify(provider, times(1)).deleteTitleOnlyRecipeFile(TOKEN, titleOnly);
         verify(save).spend();
+    }
+
+    // ---- 5 s margin between storage modification time and authorizedAt --------------------------------
+
+    private void unchangedFileModifiedAt(Instant authorizedAt, Instant modifiedAt) throws Exception {
+        when(save.authorizedAt()).thenReturn(authorizedAt);
+        pageHas(fileModifiedAt("f1", modifiedAt));
+        when(provider.getFileContent(TOKEN, "f1")).thenReturn(storedUnchanged(pie(), NOW.minusSeconds(86_400)));
+    }
+
+    @Test
+    void aFileModifiedExactlyFiveSecondsBeforeAuthorizationIsCharged() throws Exception {
+        Instant authorizedAt = NOW.minusSeconds(60);
+        unchangedFileModifiedAt(authorizedAt, authorizedAt.minusSeconds(5));
+
+        saveAll(pie());
+
+        verify(save).spend();
+        verify(save, never()).release();
+    }
+
+    @Test
+    void aFileModifiedMoreThanFiveSecondsBeforeAuthorizationIsAPreviousSave() throws Exception {
+        Instant authorizedAt = NOW.minusSeconds(60);
+        unchangedFileModifiedAt(authorizedAt, authorizedAt.minusMillis(5001));
+
+        saveAll(pie());
+
+        verify(save).release();
+        verify(save, never()).spend();
+    }
+
+    @Test
+    void aDropboxTimeTruncatedToTheReservationsSecondIsCharged() throws Exception {
+        // Authorized at .300; the upload landed at .900 but Dropbox reports whole seconds (12:00:00).
+        Instant authorizedAt = Instant.parse("2026-12-15T11:59:00.300Z");
+        unchangedFileModifiedAt(authorizedAt, Instant.parse("2026-12-15T11:59:00Z"));
+
+        saveAll(pie());
+
+        verify(save).spend();
+        verify(save, never()).release();
     }
 }

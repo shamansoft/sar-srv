@@ -183,7 +183,8 @@ public class PageSaveBilling {
 
         /**
          * When the reservation was first authorized (kept by a takeover), or null for an unmetered save. A
-         * file modified at or after this time was written under this reservation, not by a previous save.
+         * file that storage modified less than {@code RecipePageSaver.PREVIOUS_SAVE_MARGIN} (5 s) before this
+         * time, or later, is treated as written under this reservation, not by a previous save.
          */
         public java.time.Instant authorizedAt() {
             return authorization == null ? null : authorization.reservation().authorizedAt();
