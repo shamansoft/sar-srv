@@ -62,12 +62,12 @@ HTTP Request
 
 ## Annotation Placement
 
-`@CheckEntitlement` is on **controller** methods, not service methods:
-- `RecipeController.createRecipe()` — `POST /v1/recipes`
-- `RecipeController.createCustomRecipe()` — `POST /v1/recipes/custom`
-- `RecipeController.createRecipeFromUrl()` — `POST /v1/recipes/url`
+No endpoint on `main` carries `@CheckEntitlement` any more. The three recipe-creation POSTs (`POST /v1/recipes`,
+`/v1/recipes/custom`, `/v1/recipes/url`) are billed per page by `PageSaveBilling` inside `RecipeService`. The aspect,
+`EntitlementService.check` and the `quota_windows` daily check remain for an operation that annotates a controller
+method; the only such use, `YOUTUBE_EXTRACTION`, is on the unmerged `youtube-prompt` branch.
 
-This prevents AOP bypass when the service is called internally (e.g., from tests or future internal callers).
+When used, `@CheckEntitlement` goes on **controller** methods, not service methods, so the AOP proxy is always entered.
 
 ---
 
@@ -79,7 +79,8 @@ This prevents AOP bypass when the service is called internally (e.g., from tests
 | `ALLOWED_FREE_QUOTA` | FREE tier within daily quota | `true` |
 | `ALLOWED_CREDIT` | FREE tier quota exhausted, credit deducted | `true` |
 | `DENIED_QUOTA` | FREE tier quota exhausted, no credits | `false` → HTTP 429 |
-| `CIRCUIT_OPEN` | Firestore timed out — fail-open, request allowed | `true` |
+| `CIRCUIT_OPEN` | Firestore timed out — fail-open, request allowed (aspect path only) | `true` |
+| `BILLING_UNAVAILABLE` | Recipe save refused with 503: billing reserve or the wait for another save of the page failed or timed out. Metric only (`entitlement.check{operation=RECIPE_EXTRACTION}`), never a header | `false` → HTTP 503 |
 
 ---
 

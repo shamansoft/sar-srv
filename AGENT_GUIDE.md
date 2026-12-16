@@ -273,7 +273,9 @@ timeout returns 503 (`DatabaseUnavailableException`) and nothing is saved. A req
 writes nothing: it waits for that reservation to settle, then starts over from reserve (503 if it is still open after
 `join-wait-ms`). PRO and ENTERPRISE skip billing entirely. See `docs/plans/20261204-payments-entitlements-and-recipe-credits.md`.
 
-Other operations keep the AOP check (`@CheckEntitlement`, `EntitlementAspect`, `EntitlementService`):
+Refused saves are counted as `entitlement.check{operation=RECIPE_EXTRACTION,outcome=BILLING_UNAVAILABLE}`. No endpoint on `main`
+is annotated with `@CheckEntitlement` now; the aspect path below (`EntitlementAspect`, `EntitlementService`) remains for an
+operation that annotates a controller method (only `YOUTUBE_EXTRACTION`, on the unmerged `youtube-prompt` branch):
 - `entitlement.plans.{FREE|PRO|ENTERPRISE}.{RECIPE_EXTRACTION|YOUTUBE_EXTRACTION}.daily` — daily limit (-1 = unlimited, for PRO/ENTERPRISE only)
 - `ENTITLEMENT_FREE_RECIPE_DAILY` env var (default: 2) — FREE tier recipe daily limit
 - `ENTITLEMENT_FREE_RECIPE_MONTHLY` env var (default: 10) — FREE tier recipe monthly limit (`entitlement.plans.*.RECIPE_EXTRACTION.monthly`, required; -1 = unlimited for PRO/ENTERPRISE only — a negative FREE recipe daily or monthly limit fails startup)

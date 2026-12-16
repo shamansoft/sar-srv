@@ -136,7 +136,7 @@ public class PageSaveBilling {
     private DatabaseUnavailableException unavailable(String step, String userId, Exception e) {
         Throwable cause = e instanceof ExecutionException && e.getCause() != null ? e.getCause() : e;
         log.error("Recipe billing {} failed for userId={}; refusing the save: {}", step, userId, cause.toString());
-        record(EntitlementOutcome.CIRCUIT_OPEN);
+        record(EntitlementOutcome.BILLING_UNAVAILABLE);
         return new DatabaseUnavailableException("Recipe billing is temporarily unavailable", cause);
     }
 

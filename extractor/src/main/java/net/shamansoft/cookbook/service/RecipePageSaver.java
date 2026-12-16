@@ -35,7 +35,9 @@ import java.util.stream.Collectors;
  *       released (free). Otherwise the files are written and one unit is spent.</li>
  *   <li>A matched file is updated in place (same Drive id or Dropbox path), even when its title changed.
  *       A claimed title-only Dropbox file is rewritten under the page-suffixed name and then deleted.
- *       Only a genuinely new output gets a new title-based file.</li>
+ *       A genuinely new output is written under its title-based name: on Dropbox that is a new suffixed
+ *       file; on Google Drive it overwrites and re-tags any same-named file in the folder, as before page
+ *       tags.</li>
  *   <li>A failure before any write releases the reservation. A failure once a write may have happened
  *       keeps it: the outcome is ambiguous, so it expires and the next request for the page takes it
  *       over.</li>

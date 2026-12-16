@@ -43,6 +43,7 @@ class PageSaveBillingTest {
     private static final Instant NOW = Instant.parse("2026-12-15T12:00:00Z");
     private static final java.time.Clock CLOCK = java.time.Clock.fixed(NOW, java.time.ZoneOffset.UTC);
     private int sleeps;
+    private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
 
     private final FirestoreRecipeSaveBilling store = mock(FirestoreRecipeSaveBilling.class);
     private final EntitlementService entitlementService = mock(EntitlementService.class);
@@ -61,7 +62,7 @@ class PageSaveBillingTest {
         }
         billing = new PageSaveBilling(store, entitlementService,
                 new EntitlementPlanConfig(plans, new EntitlementPlanConfig.Timeouts(500, 1000, 100, 300, 100)),
-                new SimpleMeterRegistry(), CLOCK);
+                meters, CLOCK);
         billing.sleeper = millis -> sleeps++;
         request = new MockHttpServletRequest();
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
@@ -233,6 +234,9 @@ class PageSaveBillingTest {
 
         assertThatThrownBy(() -> billing.begin(USER, PAGE)).isInstanceOf(DatabaseUnavailableException.class);
         assertThat(published()).isNull();
+        assertThat(meters.counter("entitlement.check", "operation", "RECIPE_EXTRACTION",
+                "outcome", "BILLING_UNAVAILABLE").count()).isEqualTo(1);
+        assertThat(meters.find("entitlement.check").tag("outcome", "CIRCUIT_OPEN").counter()).isNull();
     }
 
     @Test
