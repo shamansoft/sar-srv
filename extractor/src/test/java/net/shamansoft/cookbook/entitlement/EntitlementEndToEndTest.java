@@ -217,4 +217,19 @@ class EntitlementEndToEndTest {
         verify(store).settle(anyString(), anyString(), eq(OP), eq(EntryType.RELEASE));
         assertThat(response.getHeaders().getFirst("X-Quota-Remaining")).isEqualTo("1");
     }
+
+    @Test
+    void paidTierSavesEvenWhenBillingIsDown() {
+        when(entitlementService.resolveTier(anyString(), any())).thenReturn(UserTier.PRO);
+        when(store.reserve(anyString(), anyString(), any(), anyLong(), anyLong()))
+                .thenReturn(ApiFutures.immediateFailedFuture(new IllegalStateException("UNAVAILABLE")));
+
+        ResponseEntity<Map> response = post();
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getHeaders().getFirst("X-Quota-Outcome")).isEqualTo("ALLOWED_PAID");
+        verify(store, never()).reserve(any(), any(), any(), anyLong(), anyLong());
+        verify(store, never()).settle(any(), any(), any(), any());
+        verify(driveService).uploadRecipeYaml(any(), any(), any(), any(), any());
+    }
 }

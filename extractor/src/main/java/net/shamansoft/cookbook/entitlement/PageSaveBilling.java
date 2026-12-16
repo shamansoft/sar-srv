@@ -51,9 +51,15 @@ public class PageSaveBilling {
             throw new EntitlementAuthException("userId not set — unauthenticated request reached a billed save");
         }
         UserTier tier = entitlementService.resolveTier(userId, requestTierHint());
-        boolean free = tier == UserTier.FREE;
-        long daily = free ? planConfig.dailyLimit(tier, OPERATION) : -1;
-        long monthly = free ? planConfig.monthlyLimit(tier, OPERATION) : -1;
+        if (tier != UserTier.FREE) {
+            // Paid tiers are unlimited and skip billing state entirely, as they skipped the quota check:
+            // no reservation, no ledger entry, and a billing outage never refuses their saves.
+            record(EntitlementOutcome.ALLOWED_PAID);
+            publish(EntitlementResult.paid());
+            return new PageSave(userId, pageKey, null);
+        }
+        long daily = planConfig.dailyLimit(tier, OPERATION);
+        long monthly = planConfig.monthlyLimit(tier, OPERATION);
 
         Authorization authorization;
         try {
@@ -112,10 +118,8 @@ public class PageSaveBilling {
     }
 
     /**
-     * One page save in progress. Only the reservation holder (ACQUIRED or TAKEOVER) settles it. A request
-     * that JOINs an open reservation for the same page runs its save without being charged and never
-     * settles: the holder's settlement covers the page, and if the holder never settles, the reservation
-     * expires and the next request for the page takes it over.
+     * One page save in progress. A metered save (FREE tier, ACQUIRED or TAKEOVER) settles its reservation
+     * once; an unmetered save (paid tier, no reservation) never settles.
      */
     public final class PageSave {
         private final String userId;
@@ -129,12 +133,9 @@ public class PageSaveBilling {
             this.authorization = authorization;
         }
 
+        /** Whether this save holds a reservation that it must settle. */
         public boolean holder() {
-            return authorization.disposition() != Disposition.JOIN;
-        }
-
-        public Disposition disposition() {
-            return authorization.disposition();
+            return authorization != null && authorization.disposition() != Disposition.JOIN;
         }
 
         /** Confirmed page success: the reserved unit is spent. */
@@ -175,6 +176,9 @@ public class PageSaveBilling {
 
         /** The entitlement result for the response headers, before or after a release. */
         EntitlementResult result(boolean released) {
+            if (authorization == null) {
+                return EntitlementResult.paid();
+            }
             Funding funding = authorization.reservation().funding();
             RecipeSaveQuota quota = authorization.quota();
             if (funding == Funding.UNLIMITED || quota == null) {

@@ -157,15 +157,19 @@ class PageSaveBillingTest {
     }
 
     @Test
-    void paidTierFromTheClaimReservesUnlimited() {
+    void paidTierFromTheClaimSkipsBillingEntirely() {
         request.setAttribute("userTier", UserTier.PRO);
         when(entitlementService.resolveTier(USER, UserTier.PRO)).thenReturn(UserTier.PRO);
-        reserveReturns(auth(Disposition.ACQUIRED, Funding.UNLIMITED, null));
+        when(store.reserve(anyString(), anyString(), any(), anyLong(), anyLong()))
+                .thenReturn(ApiFutures.immediateFailedFuture(new IllegalStateException("billing down")));
 
-        billing.begin(USER, PAGE).spend();
+        var save = billing.begin(USER, PAGE);
+        assertThat(save.holder()).isFalse();
+        save.spend();
+        save.release();
 
-        verify(store).reserve(USER, PAGE, UserTier.PRO, -1, -1);
-        verify(store).settle(USER, PAGE, OP, EntryType.SPEND);
+        verify(store, never()).reserve(any(), any(), any(), anyLong(), anyLong());
+        verify(store, never()).settle(any(), any(), any(), any());
         assertThat(published()).isEqualTo(EntitlementResult.paid());
     }
 
