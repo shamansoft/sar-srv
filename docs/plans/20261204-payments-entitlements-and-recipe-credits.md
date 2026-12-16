@@ -150,5 +150,6 @@ Decisions made on December 15–16, 2026 while wiring billing into the save path
 - Two tagged files for one output are ambiguous, so that output is treated as new and written by title.
 - A matched Drive file is updated in place with a media upload, keeping its name and tags even when the title changed. A matched Dropbox file is updated at its current path.
 - A genuinely new output on Drive still overwrites a same-named file in the folder, as before page tags, and tags it.
+- A URL that `java.net.URI` cannot parse still answers 500, the status it had before this branch (generic handler). It now fails while deriving the page key, before any billing call; the old aspect had charged quota first.
 - The three-month rule compares with the previous file's `extracted_at`. Refreshing the extraction before settling an old page waits for cache fingerprinting.
 - A matched file counts as a previous save only if its storage modification time (Drive `modifiedTime`, Dropbox `server_modified`) is before the reservation's `authorizedAt` (lead's ruling). A file modified at or after it was written under this reservation, for example an ambiguous write that landed before a takeover, so the page is charged. `extracted_at` is not used for this, because a cache hit carries an older extraction time.

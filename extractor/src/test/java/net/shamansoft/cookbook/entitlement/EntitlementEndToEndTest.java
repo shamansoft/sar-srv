@@ -16,7 +16,6 @@ import net.shamansoft.cookbook.html.HtmlCleaner;
 import net.shamansoft.cookbook.html.HtmlExtractor;
 import net.shamansoft.cookbook.html.HtmlFetcher;
 import net.shamansoft.cookbook.service.Compressor;
-import net.shamansoft.cookbook.service.UrlKeyService;
 import net.shamansoft.cookbook.service.DriveService;
 import net.shamansoft.cookbook.service.RecipeStoreService;
 import net.shamansoft.cookbook.service.RecipeValidationService;
@@ -91,8 +90,6 @@ class EntitlementEndToEndTest {
     @MockitoBean
     private RecipeStoreService recipeStoreService;
     @MockitoBean
-    private UrlKeyService urlKeyService;
-    @MockitoBean
     private UserProfileService userProfileService;
     @MockitoBean
     private StorageService storageService;
@@ -109,7 +106,6 @@ class EntitlementEndToEndTest {
         when(storageService.getStorageInfo(anyString())).thenReturn(StorageInfo.builder()
                 .type(StorageType.GOOGLE_DRIVE).connected(true).accessToken("token")
                 .connectedAt(Instant.now()).folderId("folder").build());
-        when(urlKeyService.generateUrlKey(anyString())).thenReturn("hash");
         when(recipeStoreService.findCachedRecipes(anyString())).thenReturn(Optional.empty());
         when(htmlExtractor.extractHtml(anyString(), any())).thenReturn("<html/>");
         when(transformer.transform(anyString(), anyString())).thenReturn(Transformer.Response.recipe(recipe()));
@@ -137,10 +133,14 @@ class EntitlementEndToEndTest {
     }
 
     private ResponseEntity<Map> post() {
+        return post("http://example.com");
+    }
+
+    private ResponseEntity<Map> post(String url) {
         HttpHeaders headers = new HttpHeaders();
         headers.setBearerAuth("test-firebase-token");
         return restTemplate.postForEntity(RECIPE_PATH + "?compression=none", new HttpEntity<>(
-                Map.of("url", "http://example.com", "title", "Test", "html", "<html/>"), headers), Map.class);
+                Map.of("url", url, "title", "Test", "html", "<html/>"), headers), Map.class);
     }
 
     @Test
@@ -235,5 +235,20 @@ class EntitlementEndToEndTest {
         verify(store, never()).reserve(any(), any(), any(), anyLong(), anyLong());
         verify(store, never()).settle(any(), any(), any(), any());
         verify(driveService).uploadRecipeYaml(any(), any(), any(), any(), any());
+    }
+
+    /**
+     * Before page billing, an unparsable URL failed in ContentHashService with a RuntimeException and the
+     * generic handler answered 500 (after the aspect had already charged quota). It still answers 500,
+     * now before any billing call.
+     */
+    @Test
+    void aMalformedUrlKeepsItsPreviousStatusAndIsNotBilled() {
+        ResponseEntity<Map> response = post("http://bad host/recipe");
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+        assertThat(response.getBody()).containsEntry("error", "Internal Server Error");
+        verify(store, never()).reserve(any(), any(), any(), anyLong(), anyLong());
+        verify(transformer, never()).transform(anyString(), anyString());
     }
 }
