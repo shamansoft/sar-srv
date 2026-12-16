@@ -9,6 +9,15 @@ import com.google.cloud.firestore.FirestoreOptions;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseToken;
 import net.shamansoft.cookbook.dto.Request;
+import net.shamansoft.cookbook.entitlement.FirestoreRecipeSaveBilling;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import net.shamansoft.cookbook.security.TokenEncryptionService;
 import net.shamansoft.cookbook.service.ContentHashService;
 import net.shamansoft.cookbook.service.PageKey;
@@ -79,6 +88,8 @@ class RecipeSaveBillingIT {
     private Firestore firestore;
     @Autowired
     private ContentHashService contentHashService;
+    @MockitoSpyBean
+    private FirestoreRecipeSaveBilling billingStore;
 
     private String userId;
 
@@ -270,10 +281,18 @@ class RecipeSaveBillingIT {
         String url = "https://example.com/joined-later";
         at("2027-07-01T10:00:00Z");
         String pageKey = openReservation(url);
+        // The holder settles only after the waiting request has polled the open reservation once.
+        CountDownLatch polled = new CountDownLatch(1);
+        doAnswer(inv -> {
+            var read = inv.callRealMethod();
+            polled.countDown();
+            return read;
+        }).when(billingStore).findReservation(anyString(), anyString());
         Thread holder = new Thread(() -> {
             try {
-                Thread.sleep(400);
-                account().collection("recipe_saves").document(pageKey).delete().get();
+                if (polled.await(10, TimeUnit.SECONDS)) {
+                    account().collection("recipe_saves").document(pageKey).delete().get();
+                }
             } catch (Exception e) {
                 throw new IllegalStateException(e);
             }
@@ -283,6 +302,9 @@ class RecipeSaveBillingIT {
         ResponseEntity<Map> response = save(url);
         holder.join();
 
+        assertThat(polled.getCount()).isZero();
+        Mockito.verify(billingStore, Mockito.atLeast(2)).findReservation(userId, pageKey);
+        Mockito.verify(billingStore, Mockito.times(2)).reserve(eq(userId), eq(pageKey), any(), anyLong(), anyLong());
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         verify(1, postRequestedFor(urlPathEqualTo("/files")).withQueryParam("uploadType", equalTo("multipart")));
         assertThat(count("20270701")).isEqualTo(2);
