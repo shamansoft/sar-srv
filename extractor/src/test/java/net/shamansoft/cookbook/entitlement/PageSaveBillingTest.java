@@ -207,8 +207,13 @@ class PageSaveBillingTest {
         reserveReturns(auth(Disposition.JOIN, Funding.FREE, new RecipeSaveQuota(2, 1, 10, 1, 0)));
         reservationReads(open(NOW.plusSeconds(60)));
 
-        assertThatThrownBy(() -> billing.begin(USER, PAGE)).isInstanceOf(DatabaseUnavailableException.class);
+        assertThatThrownBy(() -> billing.begin(USER, PAGE))
+                .isInstanceOf(DatabaseUnavailableException.class)
+                .hasMessage("Another save of this page is still running")
+                .hasNoCause();
         assertThat(sleeps).isEqualTo(3);
+        assertThat(meters.counter("entitlement.check", "operation", "RECIPE_EXTRACTION",
+                "outcome", "BILLING_UNAVAILABLE").count()).isEqualTo(1);
         verify(store, times(1)).reserve(any(), any(), any(), anyLong(), anyLong());
         verify(store, never()).settle(any(), any(), any(), any());
     }

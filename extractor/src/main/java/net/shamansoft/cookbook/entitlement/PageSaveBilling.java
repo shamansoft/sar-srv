@@ -147,8 +147,10 @@ public class PageSaveBilling {
                 throw unavailable("wait", userId, e);
             }
         }
+        // Contention, not a billing failure: one WARN, no ERROR line, still counted and refused with 503.
         log.warn("Another save of this page for userId={} is still running; refusing this one", userId);
-        throw unavailable("wait", userId, new IllegalStateException("Another save of this page is still running"));
+        record(EntitlementOutcome.BILLING_UNAVAILABLE);
+        throw new DatabaseUnavailableException("Another save of this page is still running");
     }
 
     private DatabaseUnavailableException unavailable(String step, String userId, Exception e) {
