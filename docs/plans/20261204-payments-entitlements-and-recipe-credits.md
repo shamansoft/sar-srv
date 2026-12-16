@@ -14,12 +14,13 @@
   - [ ] Test read-after-write consistency of page lookups: a Drive `appProperties` query by source, and a Dropbox `list_folder` listing matched on the page-key suffix in the file name.
   - [x] Re-key the reservation store by user and page instead of a client save ID, and delete reservations once settled.
   - [x] Write `extracted_at` and `source_hash` to recipe files, and name new Dropbox files `<title>--<key10>[-n].yaml`.
+  - [x] Charge the three recipe-creation POSTs per page through reservations, with the re-grab rule, in-place updates and fail-closed billing (`feat/billing-save-path`).
   - [x] Fingerprint the extraction cache by page content (see "Extraction cache fingerprinting").
 - [ ] Add expiring subscriptions and validate renewals and reversals.
 - [ ] Qualify additional checkout providers.
 - [ ] Publish the first EULA before selling credits. It must include the credit and three-month re-grab rule below.
 
-**Status** · In progress on `feat/payments-foundation` (December 8, 2026). The backend baseline for the review was `c8fa165fae30f077014d5b8d6bd6325b2ec7009c`.
+**Status** · In progress: foundation on `feat/payments-foundation` (December 8, 2026), save-path wiring on `feat/billing-save-path` (December 16, 2026). The backend baseline for the review was `c8fa165fae30f077014d5b8d6bd6325b2ec7009c`.
 
 ## Recommendation
 
@@ -134,4 +135,19 @@ Choices made on December 8, 2026 that the sections above leave open.
 - New Dropbox files are named `<title>--<key10>[-n].yaml` to keep file names readable (lead's decision). The path needs the title, so it cannot be derived from the page key alone. A page's files are found with `list_folder`, following the cursor, plus a name match, not with `get_metadata`. That costs one call per 2,000 files in the folder.
 - Every Drive recipe file gets `sarOutput`, starting at 1, including single-recipe pages. Drive file names are unchanged.
 - A save now carries over the overwritten file's `date_created`. Before this change it carried over only user tags and notes.
-- On Dropbox, a save overwrites the page's own suffixed file if one exists. Otherwise it overwrites an existing file with the old title-only name, which keeps that name. Only a new file gets the page suffix, so existing users get no extra files. A title-only file never gains the suffix, so the Dropbox page lookup never finds it. The save path still chooses the file by name and does not use the page lookups yet.
+
+Decisions made on December 15–16, 2026 while wiring billing into the save path (`feat/billing-save-path`):
+
+- D-a (user, December 16): FREE recipe quota is 2 a day and 10 a month in UTC windows (`ENTITLEMENT_FREE_RECIPE_DAILY` default 2, new `ENTITLEMENT_FREE_RECIPE_MONTHLY` default 10). PRO and ENTERPRISE stay unlimited; other operations keep their limits.
+- D-b (user, December 16): Dropbox keeps the `--<key10>[-n]` page-key suffix on new files.
+- D-c (user, December 16): a title-only Dropbox file (`<title>.yaml`) is claimed only when the `source` URL inside it normalizes to the same page key. It is rewritten as `<title>--<key10>[-n].yaml`, keeping its `date_created`, notes and tags, and the old file is then deleted. Otherwise it is left untouched and a new suffixed file is written. This replaces the December 8 rule that kept title-only names.
+- A request that JOINs an open reservation runs its save without being charged and never settles; only the holder settles. If the holder never settles, the reservation expires and the next request for the page takes it over.
+- Paid tiers also reserve, with `UNLIMITED` funding and a zero-amount ledger entry, so billing fails closed for them too: a Firestore outage returns 503 for every tier.
+- Recipe-save billing has its own timeout, `entitlement.timeouts.billing-ms` (3000 ms, lead's decision), instead of the 1000 ms `increment-ms`. A reserve timeout returns 503; a settle timeout is logged and leaves the reservation to expire.
+- Every FREE reserve also reads the purchased balance, so each disposition reports the quota left for the `X-Quota-*` headers. After a release the headers show the returned unit.
+- A failure is definitive only before any write, or when the first write is rejected with an HTTP 4xx other than 408 or 429. That releases the unit. Timeouts, 5xx and partial writes keep the reservation until it expires.
+- No recipe, an extraction error and a missing storage folder cost nothing. The old aspect charged every request.
+- Two tagged files for one output are ambiguous, so that output is treated as new and written by title.
+- A matched Drive file is updated in place with a media upload, keeping its name and tags even when the title changed. A matched Dropbox file is updated at its current path.
+- A genuinely new output on Drive still overwrites a same-named file in the folder, as before page tags, and tags it.
+- The three-month rule compares with the previous file's `extracted_at`. Refreshing the extraction before settling an old page waits for cache fingerprinting.
