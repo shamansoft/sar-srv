@@ -258,16 +258,15 @@ public class PageSaveBilling {
             if (funding == Funding.UNLIMITED || quota == null) {
                 return EntitlementResult.paid();
             }
-            boolean returned = released;
             if (funding == Funding.FREE) {
-                RecipeSaveQuota now = returned
+                RecipeSaveQuota now = released
                         ? new RecipeSaveQuota(quota.dailyLimit(), Math.max(0, quota.dailyUsed() - 1),
                         quota.monthlyLimit(), Math.max(0, quota.monthlyUsed() - 1), quota.purchasedBalance())
                         : quota;
                 return new EntitlementResult(true, EntitlementOutcome.ALLOWED_FREE_QUOTA,
                         (int) now.usableFreeToday(), null, authorization.nextResetAt());
             }
-            long credits = quota.purchasedBalance() + (returned ? 1 : 0);
+            long credits = quota.purchasedBalance() + (released ? 1 : 0);
             return new EntitlementResult(true, EntitlementOutcome.ALLOWED_CREDIT,
                     (int) quota.usableFreeToday(), (int) credits, authorization.nextResetAt());
         }

@@ -129,7 +129,7 @@ Choices made on December 8, 2026 that the sections above leave open.
 - Page keys are domain-separated: SHA-256 of `url\n` plus the normalized URL, or `content\n` plus the submitted text. A page key never equals a `recipe_store` document ID.
 - `POST /v1/recipes/custom` keys the page by the submitted text, even when the request includes a URL.
 - Taking over an expired reservation issues a new operation ID, so a settle from the stale holder fails. The reservation keeps its original `authorizedAt` and quota windows.
-- A ledger entry holds `type`, `funding`, `amount` (1 for free or purchased funding, 0 for unlimited), the day and month window keys, `authorizedAt` and `settledAt`. It holds no page key.
+- A ledger entry holds `type`, `funding`, `amount` (1 for free or purchased funding), the day and month window keys, `authorizedAt` and `settledAt`. It holds no page key. The store can still record `UNLIMITED` funding with amount 0, but the save path no longer writes such entries, because PRO and ENTERPRISE skip billing.
 - `source_hash` also leaves out `schema_version`, `recipe_version` and `metadata.source`, which SAR sets. It ignores null and empty values, so the hash survives a YAML round trip.
 - `extracted_at` is written in whole UTC seconds.
 - New Dropbox files are named `<title>--<key10>[-n].yaml` to keep file names readable (lead's decision). The path needs the title, so it cannot be derived from the page key alone. A page's files are found with `list_folder`, following the cursor, plus a name match, not with `get_metadata`. That costs one call per 2,000 files in the folder.
