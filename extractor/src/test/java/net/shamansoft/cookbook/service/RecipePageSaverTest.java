@@ -301,6 +301,16 @@ class RecipePageSaverTest {
     }
 
     @Test
+    void aFailedReadOfTheSameNamedFileReleasesAndWritesNothing() {
+        when(provider.findRecipeYaml(TOKEN, FOLDER, "pie--new.yaml")).thenThrow(new IllegalStateException("drive 500"));
+
+        assertThatThrownBy(() -> saveAll(pie())).hasMessage("drive 500");
+        verify(save).release();
+        verify(save, never()).spend();
+        verify(provider, never()).uploadRecipeYaml(any(), any(), any(), any(), any());
+    }
+
+    @Test
     void aRejectedFirstWriteReleases() {
         when(provider.uploadRecipeYaml(anyString(), anyString(), anyString(), anyString(), any()))
                 .thenThrow(new RuntimeException("wrapped",

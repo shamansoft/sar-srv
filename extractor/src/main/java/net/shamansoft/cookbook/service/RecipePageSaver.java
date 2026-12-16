@@ -238,17 +238,12 @@ public class RecipePageSaver {
     }
 
     /**
-     * The same-named file a new title-based write will overwrite (Google Drive keeps that behaviour). A
-     * failed lookup must never block the save, so any error is treated as "no existing file".
+     * The same-named file a new title-based write will overwrite (Google Drive keeps that behaviour). Only a
+     * confirmed "not found" counts as no existing file. Any other lookup error fails the save before anything
+     * is written, so the file's user notes and tags are never overwritten with empty values.
      */
     private Optional<String> findExistingYaml(StorageProvider provider, StorageInfo storage, String fileName) {
-        try {
-            return provider.findRecipeYaml(storage.accessToken(), storage.folderId(), fileName);
-        } catch (RuntimeException e) {
-            log.warn("Could not read the existing recipe file; saving without carrying over user data: {}",
-                    e.getMessage());
-            return Optional.empty();
-        }
+        return provider.findRecipeYaml(storage.accessToken(), storage.folderId(), fileName);
     }
 
     private String toYaml(Recipe recipe) {
