@@ -27,7 +27,6 @@ import tools.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -58,7 +57,6 @@ public class RecipeService {
     private final HtmlExtractor htmlExtractor;
     private final Compressor compressor;
     private final Transformer transformer;  // AdaptiveCleaningTransformerService (@Primary)
-    private final RecipeValidationService validationService;
     private final GeminiRestTransformer geminiRestTransformer;
     private final RecipePostProcessor postProcessor;
     private final PageFingerprintService pageFingerprintService;

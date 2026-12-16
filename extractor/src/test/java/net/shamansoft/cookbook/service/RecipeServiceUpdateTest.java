@@ -97,7 +97,7 @@ class RecipeServiceUpdateTest {
     private RecipeService newService(Clock clock) {
         return new RecipeService(urlKeyService, resolver, storageService,
                 recipeStoreService, parser, new RecipeMapper(), htmlExtractor,
-                mock(Compressor.class), mock(Transformer.class), new RecipeValidationService(),
+                mock(Compressor.class), mock(Transformer.class),
                 mock(GeminiRestTransformer.class),
                 new RecipePostProcessor("1.0.0", Clock.systemUTC(), new RecipeAdjustmentService()),
                 pageFingerprintService, clock,

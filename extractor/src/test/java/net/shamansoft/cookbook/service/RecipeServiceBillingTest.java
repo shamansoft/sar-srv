@@ -52,7 +52,7 @@ class RecipeServiceBillingTest {
         when(store.findCachedRecipes(anyString())).thenReturn(Optional.empty());
         when(billing.begin(anyString(), anyString())).thenReturn(save);
         service = new RecipeService(urls, resolver, storageService, store, new RecipeParser(), new RecipeMapper(),
-                htmlExtractor, mock(Compressor.class), transformer, new RecipeValidationService(), gemini,
+                htmlExtractor, mock(Compressor.class), transformer, gemini,
                 new RecipePostProcessor("1.0.0", Clock.systemUTC(), new RecipeAdjustmentService()), billing,
                 new RecipePageSaver(new RecipeParser(), new RecipeValidationService(), urls, Clock.systemUTC()));
     }

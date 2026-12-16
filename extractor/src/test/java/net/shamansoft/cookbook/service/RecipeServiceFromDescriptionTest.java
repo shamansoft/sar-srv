@@ -80,7 +80,7 @@ class RecipeServiceFromDescriptionTest {
                 .thenReturn(driveService);
         recipeService = new RecipeService(urlKeyService, storageProviderResolver, storageService,
                 recipeStoreService, recipeParser, recipeMapper, htmlExtractor,
-                compressor, transformer, validationService, geminiRestTransformer,
+                compressor, transformer, geminiRestTransformer,
                 new RecipePostProcessor("1.0.0", java.time.Clock.systemUTC(), new RecipeAdjustmentService()),
                 org.mockito.Mockito.mock(PageFingerprintService.class), java.time.Clock.systemUTC(),
                 TestBilling.allowAll(), new RecipePageSaver(recipeParser, validationService, urlKeyService, java.time.Clock.systemUTC()));
