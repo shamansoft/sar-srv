@@ -266,7 +266,8 @@ FIRESTORE_ENABLED=true
 Per-user daily quota system enforced via AOP (`@CheckEntitlement`):
 - `@CheckEntitlement` is placed on **controller** methods (`RecipeController.createRecipe`, `RecipeController.createCustomRecipe`, `RecipeController.createRecipeFromUrl`), not on service methods — ensures the AOP proxy is always entered for HTTP requests
 - `entitlement.plans.{FREE|PRO|ENTERPRISE}.{RECIPE_EXTRACTION|YOUTUBE_EXTRACTION}.daily` — daily limit (-1 = unlimited for PRO/ENTERPRISE)
-- `ENTITLEMENT_FREE_RECIPE_DAILY` env var (default: 5) — FREE tier recipe daily limit
+- `ENTITLEMENT_FREE_RECIPE_DAILY` env var (default: 2) — FREE tier recipe daily limit
+- `ENTITLEMENT_FREE_RECIPE_MONTHLY` env var (default: 10) — FREE tier recipe monthly limit (`entitlement.plans.*.RECIPE_EXTRACTION.monthly`, required; -1 = unlimited)
 - `ENTITLEMENT_FREE_YOUTUBE_DAILY` env var (default: 1) — FREE tier YouTube daily limit
 - `entitlement.timeouts.check-ms` (default: 500) — timeout for Firestore profile load (read)
 - `entitlement.timeouts.increment-ms` (default: 1000) — timeout for quota `checkAndIncrement` and `deductCredit` (both are Firestore write transactions)

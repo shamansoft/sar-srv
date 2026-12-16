@@ -18,7 +18,12 @@ public record EntitlementPlanConfig(
         Timeouts timeouts
 ) {
 
-    public record PlanLimit(int daily) {}
+    /**
+     * @param daily   limit per UTC day (-1 = unlimited)
+     * @param monthly limit per UTC calendar month (-1 = unlimited); required for
+     *                {@link Operation#RECIPE_EXTRACTION}, unused by other operations
+     */
+    public record PlanLimit(int daily, Integer monthly) {}
 
     public record Timeouts(int checkMs, int incrementMs) {}
 
@@ -39,6 +44,16 @@ public record EntitlementPlanConfig(
     }
 
     /**
+     * Returns the monthly limit for the given tier and operation: -1 (unlimited) when not configured.
+     * Startup validation requires it for {@link Operation#RECIPE_EXTRACTION}.
+     */
+    public int monthlyLimit(UserTier tier, Operation operation) {
+        if (plans == null || plans.get(tier) == null) return -1;
+        PlanLimit limit = plans.get(tier).get(operation);
+        return limit == null || limit.monthly() == null ? -1 : limit.monthly();
+    }
+
+    /**
      * Validates that every UserTier × Operation pair has an explicit config entry.
      * Throws IllegalStateException on startup if any combination is missing.
      */
@@ -52,6 +67,11 @@ public record EntitlementPlanConfig(
                             "Missing entitlement configuration for tier=" + tier +
                             " operation=" + op +
                             ". Add an entry under entitlement.plans." + tier + "." + op);
+                }
+                if (op == Operation.RECIPE_EXTRACTION && tierPlans.get(op).monthly() == null) {
+                    throw new IllegalStateException(
+                            "Missing monthly limit for tier=" + tier + " operation=" + op +
+                            ". Add entitlement.plans." + tier + "." + op + ".monthly");
                 }
             }
         }

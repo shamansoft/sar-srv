@@ -128,17 +128,20 @@ entitlement:
   plans:
     FREE:
       RECIPE_EXTRACTION:
-        daily: ${ENTITLEMENT_FREE_RECIPE_DAILY:5}
+        daily: ${ENTITLEMENT_FREE_RECIPE_DAILY:2}
+        monthly: ${ENTITLEMENT_FREE_RECIPE_MONTHLY:10}
       YOUTUBE_EXTRACTION:
         daily: ${ENTITLEMENT_FREE_YOUTUBE_DAILY:1}
     PRO:
       RECIPE_EXTRACTION:
         daily: -1   # unlimited
+        monthly: -1   # unlimited
       YOUTUBE_EXTRACTION:
         daily: -1
     ENTERPRISE:
       RECIPE_EXTRACTION:
         daily: -1
+        monthly: -1
       YOUTUBE_EXTRACTION:
         daily: -1
   timeouts:
