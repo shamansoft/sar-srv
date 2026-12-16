@@ -6,10 +6,11 @@ Per-user quota enforcement for the FREE tier. Backed by Firestore, enforced via 
 
 > **Recipe saves changed (December 16, 2026).** `POST /v1/recipes`, `/v1/recipes/url` and `/v1/recipes/custom` no longer
 > use the AOP check described below. They are billed per page by `PageSaveBilling` and `FirestoreRecipeSaveBilling`:
-> FREE limits are 2 a day and 10 a month, purchased credits cover overflow, and billing fails closed with 503. The
-> 429 response is unchanged. The design of record is
-> [the payments plan](../plans/20261204-payments-entitlements-and-recipe-credits.md); the AOP path below still applies to
-> other operations.
+> FREE limits are 2 a day and 10 a month, purchased credits cover overflow, and FREE billing fails closed with 503.
+> PRO and ENTERPRISE skip billing. The 429 response is unchanged. The design of record is
+> [the payments plan](../plans/20261204-payments-entitlements-and-recipe-credits.md). No endpoint on `main` uses the AOP
+> path below any more; it is kept for `YOUTUBE_EXTRACTION` on the unmerged `youtube-prompt` branch (see Annotation
+> Placement).
 
 **Related:**
 - [RFC: Entitlement Service](../rfc/entitlement.md) — design rationale, alternatives, review history (background only; this spec is authoritative for current behavior).
