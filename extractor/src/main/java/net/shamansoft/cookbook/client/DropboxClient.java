@@ -107,6 +107,15 @@ public class DropboxClient {
         return toFileEntry(resp);
     }
 
+    /** Deletes a file or folder by path or {@code id:} reference. */
+    public void delete(String path, String token) {
+        try {
+            rpc(API + "/2/files/delete_v2", Map.of("path", path), token);
+        } catch (RestClientResponseException e) {
+            throw notFoundOrSame(e, path);
+        }
+    }
+
     public ListResult listFolder(String path, int limit, String token) {
         return parseList(rpc(API + "/2/files/list_folder", Map.of("path", path, "limit", limit), token));
     }

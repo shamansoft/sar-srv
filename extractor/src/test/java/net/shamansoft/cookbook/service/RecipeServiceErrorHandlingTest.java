@@ -115,7 +115,8 @@ class RecipeServiceErrorHandlingTest {
                 recipeParser, recipeMapper, htmlExtractor, compressor, transformer,
                 validationService, geminiRestTransformer,
                 new RecipePostProcessor("1.0.0", java.time.Clock.systemUTC(), new RecipeAdjustmentService()),
-                pageFingerprintService, java.time.Clock.systemUTC()
+                pageFingerprintService, java.time.Clock.systemUTC(),
+                TestBilling.allowAll(), new RecipePageSaver(recipeParser, validationService, urlKeyService, java.time.Clock.systemUTC())
         );
     }
 

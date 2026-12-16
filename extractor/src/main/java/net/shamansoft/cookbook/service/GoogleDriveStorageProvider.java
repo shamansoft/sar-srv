@@ -56,8 +56,20 @@ public class GoogleDriveStorageProvider implements StorageProvider {
     @Override
     public List<SourceFile> findRecipeFilesByPage(String accessToken, String folderId, String pageKey) {
         return googleDriveService.findFilesByPageKey(accessToken, folderId, pageKey).stream()
-                .map(f -> new SourceFile(f.id(), f.name(), outputIndex(f.appProperties().get(GoogleDrive.SAR_OUTPUT))))
+                .map(f -> new SourceFile(f.id(), f.name(), outputIndex(f.appProperties().get(GoogleDrive.SAR_OUTPUT)),
+                        new GoogleDrive.Item(f.id(), f.name()).url()))
                 .toList();
+    }
+
+    /** Drive files are matched by name on save, so there is no separate title-only file to claim. */
+    @Override
+    public Optional<SourceFile> findTitleOnlyRecipeFile(String accessToken, String folderId, String title) {
+        return Optional.empty();
+    }
+
+    @Override
+    public void deleteTitleOnlyRecipeFile(String accessToken, SourceFile file) {
+        throw new UnsupportedOperationException("Google Drive recipe files are never renamed by deletion");
     }
 
     private static int outputIndex(String value) {

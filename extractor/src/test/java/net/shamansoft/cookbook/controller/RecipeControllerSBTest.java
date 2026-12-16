@@ -9,8 +9,8 @@ import net.shamansoft.cookbook.exception.UrlFetchException;
 import net.shamansoft.cookbook.dto.StorageInfo;
 import net.shamansoft.cookbook.dto.StorageType;
 import net.shamansoft.cookbook.dto.UrlRecipeRequest;
-import net.shamansoft.cookbook.entitlement.EntitlementResult;
 import net.shamansoft.cookbook.entitlement.EntitlementService;
+import net.shamansoft.cookbook.entitlement.PageSaveBilling;
 import net.shamansoft.cookbook.html.HtmlCleaner;
 import net.shamansoft.cookbook.html.HtmlExtractor;
 import net.shamansoft.cookbook.html.PageContent;
@@ -106,6 +106,9 @@ class RecipeControllerSBTest {
     @MockitoBean
     private EntitlementService entitlementService;
 
+    @MockitoBean
+    private PageSaveBilling pageSaveBilling;
+
     @BeforeEach
     void setUp() throws Exception {
         // Set up storage service mock - default to having storage configured
@@ -140,9 +143,9 @@ class RecipeControllerSBTest {
         when(validationService.toYaml(any(Recipe.class)))
                 .thenReturn("transformed content");
 
-        // Stub entitlement service to allow all operations (non-entitlement tests)
-        when(entitlementService.check(anyString(), any(), any()))
-                .thenReturn(EntitlementResult.paid());
+        // Billing is not under test here: every page save goes through uncharged
+        when(pageSaveBilling.begin(anyString(), anyString()))
+                .thenReturn(org.mockito.Mockito.mock(PageSaveBilling.PageSave.class));
 
         // Set up HtmlCleaner mock to return cleaned HTML
         when(htmlPreprocessor.process(anyString(), anyString()))

@@ -15,8 +15,8 @@ public interface StorageProvider {
     StorageType type();
 
     /**
-     * Name of the file a save of this page output writes: an existing file to overwrite, or the name for a
-     * new file.
+     * Name for a new recipe file saved from this page output. Google Drive uses the title (and still
+     * overwrites a same-named file, as before page tags); Dropbox adds the page-key suffix.
      */
     String resolveFileName(String accessToken, String folderId, String title, SourceTag source);
 
@@ -42,6 +42,20 @@ public interface StorageProvider {
      * re-save adds the tag, but a Dropbox file keeps its title-only name and stays unmatched.
      */
     List<SourceFile> findRecipeFilesByPage(String accessToken, String folderId, String pageKey);
+
+    /**
+     * A recipe file saved before page tagging under the title-only name ({@code <title>.yaml}), if the
+     * provider names files that way and one exists. Only Dropbox does; the caller decides whether the file
+     * belongs to the page before claiming it. The returned file has output 0.
+     */
+    Optional<SourceFile> findTitleOnlyRecipeFile(String accessToken, String folderId, String title);
+
+    /**
+     * Deletes a title-only recipe file after its content was rewritten under the page-suffixed name.
+     *
+     * @throws UnsupportedOperationException for providers without title-only files
+     */
+    void deleteTitleOnlyRecipeFile(String accessToken, SourceFile file);
 
     GoogleDrive.DriveFileListResult listRecipeFiles(String accessToken, String folderId, int pageSize, String pageToken);
 
@@ -80,8 +94,8 @@ public interface StorageProvider {
     }
 
     /**
-     * A recipe file found by page key, with the output index it was saved as.
+     * A recipe file found by page key, with the output index it was saved as and its browser link.
      */
-    record SourceFile(String id, String name, int output) {
+    record SourceFile(String id, String name, int output, String url) {
     }
 }

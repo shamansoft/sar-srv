@@ -100,7 +100,12 @@ class RecipeServiceUpdateTest {
                 mock(Compressor.class), mock(Transformer.class), new RecipeValidationService(),
                 mock(GeminiRestTransformer.class),
                 new RecipePostProcessor("1.0.0", Clock.systemUTC(), new RecipeAdjustmentService()),
-                pageFingerprintService, clock);
+                pageFingerprintService, clock,
+                TestBilling.allowAll(), saver(clock));
+    }
+
+    private RecipePageSaver saver(Clock clock) {
+        return new RecipePageSaver(parser, new RecipeValidationService(), urlKeyService, clock);
     }
 
     private String writtenYaml() {
@@ -259,7 +264,7 @@ class RecipeServiceUpdateTest {
 
     @Test
     void withExistingUserData_copiesTagsFromOverwrittenFile() {
-        Recipe result = service.withExistingUserData(extracted(),
+        Recipe result = saver(Clock.systemUTC()).withExistingUserData(extracted(),
                 Optional.of(STORED_YAML + "user_tags:\n- \"weeknight\"\n"));
 
         assertThat(result.userTags()).containsExactly("weeknight");
@@ -270,17 +275,17 @@ class RecipeServiceUpdateTest {
     void withExistingUserData_noFileMeansNoTags() {
         Recipe fromLlm = extracted().withUserTags(List.of("should-not-be-stored"));
 
-        assertThat(service.withExistingUserData(fromLlm, Optional.empty()).userTags()).isEmpty();
+        assertThat(saver(Clock.systemUTC()).withExistingUserData(fromLlm, Optional.empty()).userTags()).isEmpty();
     }
 
     @Test
     void withExistingUserData_unreadableFileMeansNoTags() {
-        assertThat(service.withExistingUserData(extracted(), Optional.of("not: [valid")).userTags()).isEmpty();
+        assertThat(saver(Clock.systemUTC()).withExistingUserData(extracted(), Optional.of("not: [valid")).userTags()).isEmpty();
     }
 
     @Test
     void withExistingUserData_copiesNoteFromOverwrittenFile() {
-        Recipe result = service.withExistingUserData(extracted(),
+        Recipe result = saver(Clock.systemUTC()).withExistingUserData(extracted(),
                 Optional.of(STORED_YAML + "user_notes: \"Less sugar\"\n"));
 
         assertThat(result.userNotes()).isEqualTo("Less sugar");
@@ -290,7 +295,7 @@ class RecipeServiceUpdateTest {
     void withExistingUserData_noFileMeansNoNote() {
         Recipe fromLlm = extracted().withUserNotes("should-not-be-stored");
 
-        assertThat(service.withExistingUserData(fromLlm, Optional.empty()).userNotes()).isEmpty();
+        assertThat(saver(Clock.systemUTC()).withExistingUserData(fromLlm, Optional.empty()).userNotes()).isEmpty();
     }
 
     @Test

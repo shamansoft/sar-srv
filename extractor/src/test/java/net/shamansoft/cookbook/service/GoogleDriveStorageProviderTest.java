@@ -79,9 +79,9 @@ class GoogleDriveStorageProviderTest {
                 new GoogleDrive.TaggedFile("f3", "odd.yaml", java.util.Map.of("sarPageKey", PAGE_KEY))));
 
         assertThat(provider.findRecipeFilesByPage("token", "folder", PAGE_KEY)).containsExactly(
-                new StorageProvider.SourceFile("f1", "pie.yaml", 1),
-                new StorageProvider.SourceFile("f2", "tart.yaml", 2),
-                new StorageProvider.SourceFile("f3", "odd.yaml", 1));
+                new StorageProvider.SourceFile("f1", "pie.yaml", 1, "https://drive.google.com/file/d/f1/view"),
+                new StorageProvider.SourceFile("f2", "tart.yaml", 2, "https://drive.google.com/file/d/f2/view"),
+                new StorageProvider.SourceFile("f3", "odd.yaml", 1, "https://drive.google.com/file/d/f3/view"));
     }
 
     @Test
