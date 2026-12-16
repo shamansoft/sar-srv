@@ -38,7 +38,8 @@ public interface StorageProvider {
     /**
      * Recipe files in the folder that were saved from the page with this key. Google Drive matches the
      * {@code sarPageKey} app property; Dropbox lists the folder and matches the page-key suffix in file
-     * names. Neither uses full-text search. Files saved before page tagging are not found.
+     * names. Neither uses full-text search. Files saved before page tagging are not found; on Drive a
+     * re-save adds the tag, but a Dropbox file keeps its title-only name and stays unmatched.
      */
     List<SourceFile> findRecipeFilesByPage(String accessToken, String folderId, String pageKey);
 

@@ -132,12 +132,13 @@ class DropboxPageLookupTest {
     }
 
     @Test
-    void aFailedLookupFallsBackToTheTitleOnlyName() {
+    void aFailedLookupFailsTheSaveInsteadOfPickingAnotherFile() {
         when(transliterator.toAsciiKebab("Apple Pie")).thenReturn("apple-pie");
         server.expect(requestTo(METADATA)).andRespond(withServerError());
 
-        assertThat(provider.resolveFileName("token", "/Sub", "Apple Pie", new StorageProvider.SourceTag(KEY, 1)))
-                .isEqualTo("apple-pie.yaml");
+        assertThatThrownBy(() -> provider.resolveFileName("token", "/Sub", "Apple Pie",
+                new StorageProvider.SourceTag(KEY, 1)))
+                .isInstanceOf(RuntimeException.class);
         server.verify();
     }
 }

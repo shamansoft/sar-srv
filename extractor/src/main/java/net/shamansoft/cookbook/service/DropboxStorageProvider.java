@@ -57,22 +57,17 @@ public class DropboxStorageProvider implements StorageProvider {
     /**
      * Overwrites the page's own file if it exists, otherwise an existing file with the title-only name
      * saved before page suffixes (so existing users' files keep their names), otherwise names a new file
-     * with {@link #generateFileName(String, SourceTag)}. If a lookup fails for another reason than "not
-     * found", the title-only name is used, as before page suffixes.
+     * with {@link #generateFileName(String, SourceTag)}. A lookup that fails for another reason than "not
+     * found" fails the save: picking a different file while the existing one is unknown would create a duplicate.
      */
     @Override
     public String resolveFileName(String accessToken, String folderId, String title, SourceTag source) {
         String paged = generateFileName(title, source);
         String titleOnly = generateFileName(title);
-        try {
-            if (exists(accessToken, joinPath(folderId, paged))) {
-                return paged;
-            }
-            return exists(accessToken, joinPath(folderId, titleOnly)) ? titleOnly : paged;
-        } catch (RuntimeException e) {
-            log.warn("Could not check existing Dropbox recipe files; using the title-only name: {}", e.getMessage());
-            return titleOnly;
+        if (exists(accessToken, joinPath(folderId, paged))) {
+            return paged;
         }
+        return exists(accessToken, joinPath(folderId, titleOnly)) ? titleOnly : paged;
     }
 
     private boolean exists(String accessToken, String path) {
@@ -88,7 +83,7 @@ public class DropboxStorageProvider implements StorageProvider {
      * Title-based name plus the short page key, so a page's files can be found by name:
      * {@code <title>--<key10>.yaml}, and {@code <title>--<key10>-<n>.yaml} for output n &gt; 1.
      */
-    public String generateFileName(String title, SourceTag source) {
+    String generateFileName(String title, SourceTag source) {
         String titleName = generateFileName(title);
         String base = titleName.substring(0, titleName.length() - YAML.length());
         String output = source.output() > 1 ? "-" + source.output() : "";
