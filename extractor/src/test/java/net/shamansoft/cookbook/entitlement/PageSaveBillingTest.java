@@ -41,7 +41,27 @@ class PageSaveBillingTest {
     private static final Instant RESET = Instant.parse("2026-12-16T00:00:00Z");
     private static final UUID OP = UUID.randomUUID();
     private static final Instant NOW = Instant.parse("2026-12-15T12:00:00Z");
-    private static final java.time.Clock CLOCK = java.time.Clock.fixed(NOW, java.time.ZoneOffset.UTC);
+    private final TestClock clock = new TestClock();
+
+    /** A clock that only moves when the billing service sleeps. */
+    static final class TestClock extends java.time.Clock {
+        Instant now = NOW;
+
+        @Override
+        public java.time.ZoneId getZone() {
+            return java.time.ZoneOffset.UTC;
+        }
+
+        @Override
+        public java.time.Clock withZone(java.time.ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
+    }
     private int sleeps;
     private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
 
@@ -62,8 +82,11 @@ class PageSaveBillingTest {
         }
         billing = new PageSaveBilling(store, entitlementService,
                 new EntitlementPlanConfig(plans, new EntitlementPlanConfig.Timeouts(500, 1000, 100, 300, 100)),
-                meters, CLOCK);
-        billing.sleeper = millis -> sleeps++;
+                meters, clock);
+        billing.sleeper = millis -> {
+            sleeps++;
+            clock.now = clock.now.plusMillis(millis);
+        };
         request = new MockHttpServletRequest();
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
         when(entitlementService.resolveTier(anyString(), any())).thenReturn(UserTier.FREE);
@@ -288,7 +311,7 @@ class PageSaveBillingTest {
         }
         billing = new PageSaveBilling(store, entitlementService,
                 new EntitlementPlanConfig(plans, new EntitlementPlanConfig.Timeouts(500, 20, 2000, null, null)),
-                new SimpleMeterRegistry(), CLOCK);
+                new SimpleMeterRegistry(), clock);
         SettableApiFuture<Authorization> slow = SettableApiFuture.create();
         when(store.reserve(anyString(), anyString(), any(), anyLong(), anyLong())).thenReturn(slow);
         new Thread(() -> {
@@ -301,5 +324,32 @@ class PageSaveBillingTest {
         }).start();
 
         assertThat(billing.begin(USER, PAGE).holder()).isTrue();
+    }
+
+    @Test
+    void theWholeWaitEndsAtJoinWaitMsEvenAcrossRepeatedJoins() {
+        // 300 ms budget, 100 ms polls: settled after the first poll, JOIN again, then the budget runs out.
+        reserveReturns(auth(Disposition.JOIN, Funding.FREE, new RecipeSaveQuota(2, 1, 10, 1, 0)));
+        when(store.findReservation(USER, PAGE))
+                .thenReturn(ApiFutures.immediateFuture(Optional.empty()))
+                .thenReturn(ApiFutures.immediateFuture(open(NOW.plusSeconds(60))));
+
+        assertThatThrownBy(() -> billing.begin(USER, PAGE)).isInstanceOf(DatabaseUnavailableException.class);
+        assertThat(clock.now).isEqualTo(NOW.plusMillis(300));
+        assertThat(sleeps).isEqualTo(3);
+        verify(store, times(2)).reserve(any(), any(), any(), anyLong(), anyLong());
+    }
+
+    @Test
+    void aSlowReservationReadCountsAgainstTheWait() {
+        reserveReturns(auth(Disposition.JOIN, Funding.FREE, new RecipeSaveQuota(2, 1, 10, 1, 0)));
+        when(store.findReservation(USER, PAGE)).thenAnswer(inv -> {
+            clock.now = clock.now.plusMillis(250);
+            return ApiFutures.immediateFuture(open(NOW.plusSeconds(60)));
+        });
+
+        assertThatThrownBy(() -> billing.begin(USER, PAGE)).isInstanceOf(DatabaseUnavailableException.class);
+        assertThat(sleeps).isEqualTo(1);
+        assertThat(clock.now).isEqualTo(NOW.plusMillis(350));
     }
 }

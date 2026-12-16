@@ -293,7 +293,7 @@ class RecipeSaveBillingIT {
     // ---- helpers --------------------------------------------------------------------------------------
 
     private static void at(String instant) {
-        CLOCK.instant = Instant.parse(instant);
+        CLOCK.set(Instant.parse(instant));
     }
 
     private ResponseEntity<Map> save(String url) {
@@ -396,9 +396,15 @@ class RecipeSaveBillingIT {
         return account().collection("recipe_saves").get().get().size();
     }
 
-    /** A clock the test moves; every bean that takes the Clock bean reads it. */
+    /** A clock the test sets; it then ticks in real time, so waits with a deadline still end. */
     static final class MutableClock extends Clock {
-        volatile Instant instant = Instant.parse("2027-01-01T00:00:00Z");
+        private volatile Instant base = Instant.parse("2027-01-01T00:00:00Z");
+        private volatile long setAtNanos = System.nanoTime();
+
+        void set(Instant instant) {
+            base = instant;
+            setAtNanos = System.nanoTime();
+        }
 
         @Override
         public ZoneId getZone() {
@@ -412,7 +418,7 @@ class RecipeSaveBillingIT {
 
         @Override
         public Instant instant() {
-            return instant;
+            return base.plusNanos(System.nanoTime() - setAtNanos);
         }
     }
 

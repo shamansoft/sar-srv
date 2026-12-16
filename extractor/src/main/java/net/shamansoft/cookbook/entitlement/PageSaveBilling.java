@@ -12,6 +12,8 @@ import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
 
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -73,7 +75,7 @@ public class PageSaveBilling {
         // (or for the reservation to expire) and then starts over from reserve, like a client retry. The
         // re-grab rule then makes it free when the holder's files are unchanged and recent.
         int pollMs = planConfig.timeouts().joinPollIntervalMs();
-        int pollsLeft = Math.max(1, planConfig.timeouts().joinWaitTimeoutMs() / pollMs);
+        Instant deadline = clock.instant().plusMillis(planConfig.timeouts().joinWaitTimeoutMs());
         while (true) {
             Authorization authorization = reserve(userId, pageKey, tier, daily, monthly);
             switch (authorization.disposition()) {
@@ -89,7 +91,7 @@ public class PageSaveBilling {
                     publish(result);
                     return save;
                 }
-                case JOIN -> pollsLeft = awaitSettlement(userId, pageKey, pollMs, pollsLeft);
+                case JOIN -> awaitSettlement(userId, pageKey, pollMs, deadline);
             }
         }
     }
@@ -110,25 +112,38 @@ public class PageSaveBilling {
     }
 
     /**
-     * Polls the open reservation until it is settled (deleted) or expired.
+     * Polls the open reservation until it is settled (deleted) or expired. The whole wait of a request,
+     * across repeated JOINs, ends at {@code deadline} ({@code join-wait-ms} after the first reserve): every
+     * pause and read is cut to the time left.
      *
-     * @return the polls left for later waits in the same request
-     * @throws DatabaseUnavailableException when it is still open after the configured wait
+     * @throws DatabaseUnavailableException when it is still open at the deadline
      */
-    private int awaitSettlement(String userId, String pageKey, int pollMs, int pollsLeft) {
-        while (pollsLeft > 0) {
-            pollsLeft--;
+    private void awaitSettlement(String userId, String pageKey, int pollMs, Instant deadline) {
+        while (true) {
+            long leftMs = Duration.between(clock.instant(), deadline).toMillis();
+            if (leftMs <= 0) {
+                break;
+            }
             try {
-                sleeper.sleep(pollMs);
+                sleeper.sleep(Math.min(pollMs, leftMs));
+                leftMs = Duration.between(clock.instant(), deadline).toMillis();
+                if (leftMs <= 0) {
+                    break;
+                }
                 Optional<FirestoreRecipeSaveBilling.Reservation> open = billing.findReservation(userId, pageKey)
-                        .get(timeoutMs(), TimeUnit.MILLISECONDS);
+                        .get(Math.min(timeoutMs(), leftMs), TimeUnit.MILLISECONDS);
                 if (open.isEmpty() || !open.get().expiresAt().isAfter(clock.instant())) {
-                    return pollsLeft;
+                    return;
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw unavailable("wait", userId, e);
-            } catch (ExecutionException | TimeoutException | RuntimeException e) {
+            } catch (TimeoutException e) {
+                if (!clock.instant().isBefore(deadline)) {
+                    break;
+                }
+                throw unavailable("wait", userId, e);
+            } catch (ExecutionException | RuntimeException e) {
                 throw unavailable("wait", userId, e);
             }
         }
