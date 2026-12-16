@@ -102,6 +102,8 @@ class RecipeSaveBillingIT {
         registry.add("firebase.enabled", () -> "false");
         registry.add("entitlement.plans.FREE.RECIPE_EXTRACTION.daily", () -> "2");
         registry.add("entitlement.plans.FREE.RECIPE_EXTRACTION.monthly", () -> "10");
+        registry.add("entitlement.timeouts.join-wait-ms", () -> "1500");
+        registry.add("entitlement.timeouts.join-poll-ms", () -> "100");
     }
 
     @BeforeEach
@@ -235,28 +237,57 @@ class RecipeSaveBillingIT {
 
     // ---- JOIN -----------------------------------------------------------------------------------------
 
-    @Test
-    void aRequestJoiningAnOpenReservationIsNotCharged() throws Exception {
-        String url = "https://example.com/joined";
-        at("2027-07-01T10:00:00Z");
+    private String openReservation(String url) throws Exception {
         String pageKey = PageKey.forUrl(contentHashService, url);
-        UUID holder = UUID.randomUUID();
         account().collection("recipe_saves").document(pageKey).set(Map.of(
-                "funding", "FREE", "state", "RESERVED", "opId", holder.toString(),
+                "funding", "FREE", "state", "RESERVED", "opId", UUID.randomUUID().toString(),
                 "authorizedAt", Timestamp.parseTimestamp("2027-07-01T09:59:00Z"),
                 "expiresAt", Timestamp.parseTimestamp("2027-07-01T10:14:00Z"),
                 "dayWindow", "20270701", "monthWindow", "202707")).get();
         window("20270701").set(Map.of("count", 1L, "userId", userId)).get();
         window("202707").set(Map.of("count", 1L, "userId", userId)).get();
+        return pageKey;
+    }
+
+    @Test
+    void aSaveWhilePageIsReservedWritesNothingAndIs503WhenItStaysOpen() throws Exception {
+        String url = "https://example.com/joined";
+        at("2027-07-01T10:00:00Z");
+        String pageKey = openReservation(url);
 
         ResponseEntity<Map> response = save(url);
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        verify(0, postRequestedFor(urlPathMatching(GEMINI)));
+        verify(0, postRequestedFor(urlPathEqualTo("/files")));
         assertThat(count("20270701")).isEqualTo(1);
-        assertThat(count("202707")).isEqualTo(1);
-        assertThat(account().collection("recipe_saves").document(pageKey).get().get().getString("opId"))
-                .isEqualTo(holder.toString());
+        assertThat(account().collection("recipe_saves").document(pageKey).get().get().exists()).isTrue();
         assertThat(ledger()).isEmpty();
+    }
+
+    @Test
+    void aSaveWaitingOnTheHolderStartsOverOnceItSettles() throws Exception {
+        String url = "https://example.com/joined-later";
+        at("2027-07-01T10:00:00Z");
+        String pageKey = openReservation(url);
+        Thread holder = new Thread(() -> {
+            try {
+                Thread.sleep(400);
+                account().collection("recipe_saves").document(pageKey).delete().get();
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        holder.start();
+
+        ResponseEntity<Map> response = save(url);
+        holder.join();
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        verify(1, postRequestedFor(urlPathEqualTo("/files")).withQueryParam("uploadType", equalTo("multipart")));
+        assertThat(count("20270701")).isEqualTo(2);
+        assertThat(ledger()).singleElement().satisfies(e -> assertThat(e).containsEntry("type", "SPEND"));
+        assertThat(reservations()).isZero();
     }
 
     // ---- helpers --------------------------------------------------------------------------------------

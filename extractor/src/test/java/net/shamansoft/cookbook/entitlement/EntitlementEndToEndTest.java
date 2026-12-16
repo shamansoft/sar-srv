@@ -61,7 +61,8 @@ import static org.mockito.Mockito.when;
  * {@link PageSaveBilling} through the real RecipeService, response advice and exception handler. Only the
  * Firestore reservation store and the external services are mocked.
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "entitlement.timeouts.join-wait-ms=30", "entitlement.timeouts.join-poll-ms=10"})
 @AutoConfigureTestRestTemplate
 @Import(TestFirebaseConfig.class)
 class EntitlementEndToEndTest {
@@ -196,13 +197,16 @@ class EntitlementEndToEndTest {
     }
 
     @Test
-    void joinedSaveRunsWithoutSettling() {
+    void aSaveWaitingOnAnotherSaveOfThePageWritesNothingAndReturns503() {
         reserveReturns(Disposition.JOIN, Funding.FREE, new RecipeSaveQuota(2, 1, 10, 1, 0));
+        when(store.findReservation(anyString(), anyString())).thenReturn(ApiFutures.immediateFuture(Optional.of(
+                new Reservation(Funding.FREE, State.RESERVED, OP, Instant.EPOCH, Instant.parse("2100-01-01T00:00:00Z")))));
 
         ResponseEntity<Map> response = post();
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        verify(driveService).uploadRecipeYaml(any(), any(), any(), any(), any());
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        verify(transformer, never()).transform(anyString(), anyString());
+        verify(driveService, never()).uploadRecipeYaml(any(), any(), any(), any(), any());
         verify(store, never()).settle(any(), any(), any(), any());
     }
 

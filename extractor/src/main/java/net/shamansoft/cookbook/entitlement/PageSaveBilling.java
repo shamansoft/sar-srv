@@ -4,7 +4,6 @@ import io.micrometer.core.instrument.MeterRegistry;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.shamansoft.cookbook.entitlement.FirestoreRecipeSaveBilling.Authorization;
-import net.shamansoft.cookbook.entitlement.FirestoreRecipeSaveBilling.Disposition;
 import net.shamansoft.cookbook.entitlement.FirestoreRecipeSaveBilling.EntryType;
 import net.shamansoft.cookbook.entitlement.FirestoreRecipeSaveBilling.Funding;
 import net.shamansoft.cookbook.exception.DatabaseUnavailableException;
@@ -12,6 +11,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
 
+import java.time.Clock;
+import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -37,6 +38,10 @@ public class PageSaveBilling {
     private final EntitlementService entitlementService;
     private final EntitlementPlanConfig planConfig;
     private final MeterRegistry meterRegistry;
+    private final Clock clock;
+
+    /** Pauses between reservation reads while waiting for another save of the page; replaceable in tests. */
+    Sleeper sleeper = Thread::sleep;
 
     /**
      * Reserves the page for this user. The tier comes from the Firebase claim on the current request,
@@ -61,10 +66,34 @@ public class PageSaveBilling {
         long daily = planConfig.dailyLimit(tier, OPERATION);
         long monthly = planConfig.monthlyLimit(tier, OPERATION);
 
-        Authorization authorization;
+        // A request for a page whose reservation is open does not save: it waits for the holder to settle
+        // (or for the reservation to expire) and then starts over from reserve, like a client retry. The
+        // re-grab rule then makes it free when the holder's files are unchanged and recent.
+        int pollMs = planConfig.timeouts().joinPollIntervalMs();
+        int pollsLeft = Math.max(1, planConfig.timeouts().joinWaitTimeoutMs() / pollMs);
+        while (true) {
+            Authorization authorization = reserve(userId, pageKey, tier, daily, monthly);
+            switch (authorization.disposition()) {
+                case DENIED -> {
+                    record(EntitlementOutcome.DENIED_QUOTA);
+                    throw new EntitlementException(new EntitlementResult(
+                            false, EntitlementOutcome.DENIED_QUOTA, 0, null, authorization.nextResetAt()));
+                }
+                case ACQUIRED, TAKEOVER -> {
+                    PageSave save = new PageSave(userId, pageKey, authorization);
+                    EntitlementResult result = save.result(false);
+                    record(result.outcome());
+                    publish(result);
+                    return save;
+                }
+                case JOIN -> pollsLeft = awaitSettlement(userId, pageKey, pollMs, pollsLeft);
+            }
+        }
+    }
+
+    private Authorization reserve(String userId, String pageKey, UserTier tier, long daily, long monthly) {
         try {
-            authorization = billing.reserve(userId, pageKey, tier, daily, monthly)
-                    .get(timeoutMs(), TimeUnit.MILLISECONDS);
+            return billing.reserve(userId, pageKey, tier, daily, monthly).get(timeoutMs(), TimeUnit.MILLISECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw unavailable("reserve", userId, e);
@@ -75,17 +104,33 @@ public class PageSaveBilling {
         } catch (RuntimeException e) {
             throw unavailable("reserve", userId, e);
         }
+    }
 
-        if (authorization.disposition() == Disposition.DENIED) {
-            record(EntitlementOutcome.DENIED_QUOTA);
-            throw new EntitlementException(new EntitlementResult(
-                    false, EntitlementOutcome.DENIED_QUOTA, 0, null, authorization.nextResetAt()));
+    /**
+     * Polls the open reservation until it is settled (deleted) or expired.
+     *
+     * @return the polls left for later waits in the same request
+     * @throws DatabaseUnavailableException when it is still open after the configured wait
+     */
+    private int awaitSettlement(String userId, String pageKey, int pollMs, int pollsLeft) {
+        while (pollsLeft > 0) {
+            pollsLeft--;
+            try {
+                sleeper.sleep(pollMs);
+                Optional<FirestoreRecipeSaveBilling.Reservation> open = billing.findReservation(userId, pageKey)
+                        .get(timeoutMs(), TimeUnit.MILLISECONDS);
+                if (open.isEmpty() || !open.get().expiresAt().isAfter(clock.instant())) {
+                    return pollsLeft;
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw unavailable("wait", userId, e);
+            } catch (ExecutionException | TimeoutException | RuntimeException e) {
+                throw unavailable("wait", userId, e);
+            }
         }
-        PageSave save = new PageSave(userId, pageKey, authorization);
-        EntitlementResult result = save.result(false);
-        record(result.outcome());
-        publish(result);
-        return save;
+        log.warn("Another save of this page for userId={} is still running; refusing this one", userId);
+        throw unavailable("wait", userId, new IllegalStateException("Another save of this page is still running"));
     }
 
     private DatabaseUnavailableException unavailable(String step, String userId, Exception e) {
@@ -135,7 +180,7 @@ public class PageSaveBilling {
 
         /** Whether this save holds a reservation that it must settle. */
         public boolean holder() {
-            return authorization != null && authorization.disposition() != Disposition.JOIN;
+            return authorization != null;
         }
 
         /** Confirmed page success: the reserved unit is spent. */
@@ -184,7 +229,7 @@ public class PageSaveBilling {
             if (funding == Funding.UNLIMITED || quota == null) {
                 return EntitlementResult.paid();
             }
-            boolean returned = released && authorization.disposition() != Disposition.JOIN;
+            boolean returned = released;
             if (funding == Funding.FREE) {
                 RecipeSaveQuota now = returned
                         ? new RecipeSaveQuota(quota.dailyLimit(), Math.max(0, quota.dailyUsed() - 1),
@@ -197,5 +242,10 @@ public class PageSaveBilling {
             return new EntitlementResult(true, EntitlementOutcome.ALLOWED_CREDIT,
                     (int) quota.usableFreeToday(), (int) credits, authorization.nextResetAt());
         }
+    }
+
+    @FunctionalInterface
+    interface Sleeper {
+        void sleep(long millis) throws InterruptedException;
     }
 }

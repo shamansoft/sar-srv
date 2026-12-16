@@ -30,12 +30,25 @@ public record EntitlementPlanConfig(
      * @param incrementMs legacy quota transactions ({@code checkAndIncrement}, {@code deductCredit})
      * @param billingMs   recipe-save billing transactions (reserve and settle); a timeout refuses the save
      *                    with 503. Defaults to {@value #DEFAULT_BILLING_MS} ms when not configured.
+     * @param joinWaitMs  how long a request for a page whose reservation is open waits for it to settle
+     *                    before answering 503 (default {@value #DEFAULT_JOIN_WAIT_MS} ms)
+     * @param joinPollMs  how often that request reads the reservation (default {@value #DEFAULT_JOIN_POLL_MS} ms)
      */
-    public record Timeouts(int checkMs, int incrementMs, Integer billingMs) {
+    public record Timeouts(int checkMs, int incrementMs, Integer billingMs, Integer joinWaitMs, Integer joinPollMs) {
         public static final int DEFAULT_BILLING_MS = 3000;
+        public static final int DEFAULT_JOIN_WAIT_MS = 60_000;
+        public static final int DEFAULT_JOIN_POLL_MS = 1000;
 
         public int billingTimeoutMs() {
             return billingMs == null ? DEFAULT_BILLING_MS : billingMs;
+        }
+
+        public int joinWaitTimeoutMs() {
+            return joinWaitMs == null ? DEFAULT_JOIN_WAIT_MS : joinWaitMs;
+        }
+
+        public int joinPollIntervalMs() {
+            return joinPollMs == null || joinPollMs <= 0 ? DEFAULT_JOIN_POLL_MS : joinPollMs;
         }
     }
 

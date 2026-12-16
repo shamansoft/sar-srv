@@ -452,6 +452,8 @@ entitlement:
     check-ms: 500
     increment-ms: 1000
     billing-ms: ${ENTITLEMENT_BILLING_TIMEOUT_MS:3000}
+    join-wait-ms: ${ENTITLEMENT_BILLING_JOIN_WAIT_MS:60000}
+    join-poll-ms: 1000
 
 # ------------------------------------------------------------------------------
 # SPRING BOOT ACTUATOR ENDPOINTS

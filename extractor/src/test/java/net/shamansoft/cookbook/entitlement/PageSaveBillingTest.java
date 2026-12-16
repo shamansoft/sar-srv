@@ -21,6 +21,7 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 import java.time.Instant;
 import java.util.EnumMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -39,6 +40,9 @@ class PageSaveBillingTest {
     private static final String PAGE = "0123456789abcdef".repeat(4);
     private static final Instant RESET = Instant.parse("2026-12-16T00:00:00Z");
     private static final UUID OP = UUID.randomUUID();
+    private static final Instant NOW = Instant.parse("2026-12-15T12:00:00Z");
+    private static final java.time.Clock CLOCK = java.time.Clock.fixed(NOW, java.time.ZoneOffset.UTC);
+    private int sleeps;
 
     private final FirestoreRecipeSaveBilling store = mock(FirestoreRecipeSaveBilling.class);
     private final EntitlementService entitlementService = mock(EntitlementService.class);
@@ -56,8 +60,9 @@ class PageSaveBillingTest {
             plans.put(tier, ops);
         }
         billing = new PageSaveBilling(store, entitlementService,
-                new EntitlementPlanConfig(plans, new EntitlementPlanConfig.Timeouts(500, 1000, 100)),
-                new SimpleMeterRegistry());
+                new EntitlementPlanConfig(plans, new EntitlementPlanConfig.Timeouts(500, 1000, 100, 300, 100)),
+                new SimpleMeterRegistry(), CLOCK);
+        billing.sleeper = millis -> sleeps++;
         request = new MockHttpServletRequest();
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
         when(entitlementService.resolveTier(anyString(), any())).thenReturn(UserTier.FREE);
@@ -133,16 +138,64 @@ class PageSaveBillingTest {
         verify(store, never()).settle(any(), any(), any(), any());
     }
 
+    private void reservationReads(Optional<Reservation>... reads) {
+        var futures = java.util.Arrays.stream(reads).map(ApiFutures::immediateFuture).toList();
+        var stub = when(store.findReservation(USER, PAGE)).thenReturn(futures.get(0));
+        for (int i = 1; i < futures.size(); i++) {
+            stub = stub.thenReturn(futures.get(i));
+        }
+    }
+
+    private static Optional<Reservation> open(Instant expiresAt) {
+        return Optional.of(new Reservation(Funding.FREE, State.RESERVED, UUID.randomUUID(), Instant.EPOCH, expiresAt));
+    }
+
     @Test
-    void joinNeverSettles() {
-        reserveReturns(auth(Disposition.JOIN, Funding.FREE, new RecipeSaveQuota(2, 1, 10, 1, 0)));
+    @SuppressWarnings("unchecked")
+    void joinWaitsForTheHolderToSettleThenStartsOver() {
+        when(store.reserve(anyString(), anyString(), any(), anyLong(), anyLong()))
+                .thenReturn(ApiFutures.immediateFuture(auth(Disposition.JOIN, Funding.FREE, new RecipeSaveQuota(2, 1, 10, 1, 0))))
+                .thenReturn(ApiFutures.immediateFuture(auth(Disposition.ACQUIRED, Funding.FREE, new RecipeSaveQuota(2, 2, 10, 2, 0))));
+        reservationReads(open(NOW.plusSeconds(60)), Optional.empty());
 
         var save = billing.begin(USER, PAGE);
-        assertThat(save.holder()).isFalse();
-        save.spend();
-        save.release();
 
+        assertThat(save.holder()).isTrue();
+        assertThat(sleeps).isEqualTo(2);
+        verify(store, times(2)).reserve(USER, PAGE, UserTier.FREE, 2, 10);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void anExpiredReservationEndsTheWaitAndIsTakenOver() {
+        when(store.reserve(anyString(), anyString(), any(), anyLong(), anyLong()))
+                .thenReturn(ApiFutures.immediateFuture(auth(Disposition.JOIN, Funding.FREE, new RecipeSaveQuota(2, 1, 10, 1, 0))))
+                .thenReturn(ApiFutures.immediateFuture(auth(Disposition.TAKEOVER, Funding.FREE, new RecipeSaveQuota(2, 1, 10, 1, 0))));
+        reservationReads(open(NOW));
+
+        assertThat(billing.begin(USER, PAGE).holder()).isTrue();
+        assertThat(sleeps).isEqualTo(1);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aReservationStillOpenAfterTheWaitIs503AndNothingSettles() {
+        reserveReturns(auth(Disposition.JOIN, Funding.FREE, new RecipeSaveQuota(2, 1, 10, 1, 0)));
+        reservationReads(open(NOW.plusSeconds(60)));
+
+        assertThatThrownBy(() -> billing.begin(USER, PAGE)).isInstanceOf(DatabaseUnavailableException.class);
+        assertThat(sleeps).isEqualTo(3);
+        verify(store, times(1)).reserve(any(), any(), any(), anyLong(), anyLong());
         verify(store, never()).settle(any(), any(), any(), any());
+    }
+
+    @Test
+    void aFailedReservationReadWhileWaitingIs503() {
+        reserveReturns(auth(Disposition.JOIN, Funding.FREE, new RecipeSaveQuota(2, 1, 10, 1, 0)));
+        when(store.findReservation(USER, PAGE))
+                .thenReturn(ApiFutures.immediateFailedFuture(new IllegalStateException("down")));
+
+        assertThatThrownBy(() -> billing.begin(USER, PAGE)).isInstanceOf(DatabaseUnavailableException.class);
     }
 
     @Test
@@ -217,8 +270,8 @@ class PageSaveBillingTest {
 
     @Test
     void billingUsesItsOwnTimeoutDefaultingTo3000Ms() {
-        assertThat(new EntitlementPlanConfig.Timeouts(500, 1000, null).billingTimeoutMs()).isEqualTo(3000);
-        assertThat(new EntitlementPlanConfig.Timeouts(500, 1000, 250).billingTimeoutMs()).isEqualTo(250);
+        assertThat(new EntitlementPlanConfig.Timeouts(500, 1000, null, null, null).billingTimeoutMs()).isEqualTo(3000);
+        assertThat(new EntitlementPlanConfig.Timeouts(500, 1000, 250, null, null).billingTimeoutMs()).isEqualTo(250);
     }
 
     @Test
@@ -230,8 +283,8 @@ class PageSaveBillingTest {
                     Operation.YOUTUBE_EXTRACTION, new EntitlementPlanConfig.PlanLimit(1, null))));
         }
         billing = new PageSaveBilling(store, entitlementService,
-                new EntitlementPlanConfig(plans, new EntitlementPlanConfig.Timeouts(500, 20, 2000)),
-                new SimpleMeterRegistry());
+                new EntitlementPlanConfig(plans, new EntitlementPlanConfig.Timeouts(500, 20, 2000, null, null)),
+                new SimpleMeterRegistry(), CLOCK);
         SettableApiFuture<Authorization> slow = SettableApiFuture.create();
         when(store.reserve(anyString(), anyString(), any(), anyLong(), anyLong())).thenReturn(slow);
         new Thread(() -> {

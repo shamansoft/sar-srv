@@ -66,6 +66,8 @@ entitlement:
     check-ms: 500
     increment-ms: 1000
     billing-ms: 3000
+    join-wait-ms: 60000
+    join-poll-ms: 1000
 
 logging:
   level:

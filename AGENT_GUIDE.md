@@ -270,7 +270,8 @@ writes the files and settles: one unit per page (free daily and monthly windows 
 `billing_accounts/{uid}.availableCredits`), released when the page is unchanged and was extracted less than three calendar
 months ago, on no recipe, or on a failure before any write. Billing **fails closed**: a Firestore error or a `billing-ms`
 timeout returns 503 (`DatabaseUnavailableException`) and nothing is saved. A request for a page whose reservation is open
-JOINs it and is not charged. See `docs/plans/20261204-payments-entitlements-and-recipe-credits.md`.
+writes nothing: it waits for that reservation to settle, then starts over from reserve (503 if it is still open after
+`join-wait-ms`). PRO and ENTERPRISE skip billing entirely. See `docs/plans/20261204-payments-entitlements-and-recipe-credits.md`.
 
 Other operations keep the AOP check (`@CheckEntitlement`, `EntitlementAspect`, `EntitlementService`):
 - `entitlement.plans.{FREE|PRO|ENTERPRISE}.{RECIPE_EXTRACTION|YOUTUBE_EXTRACTION}.daily` — daily limit (-1 = unlimited for PRO/ENTERPRISE)
@@ -280,6 +281,7 @@ Other operations keep the AOP check (`@CheckEntitlement`, `EntitlementAspect`, `
 - `entitlement.timeouts.check-ms` (default: 500) — timeout for Firestore profile load (read)
 - `entitlement.timeouts.increment-ms` (default: 1000) — timeout for quota `checkAndIncrement` and `deductCredit` (both are Firestore write transactions)
 - `entitlement.timeouts.billing-ms` (`ENTITLEMENT_BILLING_TIMEOUT_MS`, default: 3000) — timeout for the recipe-save billing transactions (reserve, settle); a reserve timeout refuses the save with 503
+- `entitlement.timeouts.join-wait-ms` (`ENTITLEMENT_BILLING_JOIN_WAIT_MS`, default: 60000) and `join-poll-ms` (default: 1000) — a save for a page whose reservation is open polls it until it settles or expires, then starts over from reserve; still open after the wait → 503, nothing written
 - Startup validation: all `UserTier × Operation` pairs must be present; missing entry fails startup
 - **Timeout asymmetry (aspect path only)**: `checkAndIncrement` timeout → `CIRCUIT_OPEN` (fail-open, request **allowed**); `deductCredit` timeout → `OptionalInt.empty()` (fail-safe, treated as no credits, falls through to `DENIED_QUOTA`). Recipe saves never fail open.
 - **HTTP 429**: FREE-tier users exceeding quota receive 429 with `QuotaErrorResponse` body and `Retry-After` header; for recipe saves `resetsAt` is the next daily reset while monthly quota remains, otherwise the monthly reset

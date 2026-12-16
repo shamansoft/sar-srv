@@ -140,6 +140,19 @@ public class FirestoreRecipeSaveBilling {
     }
 
     /**
+     * The open reservation for this page, if any (expired ones included). Used by a request that found the
+     * page reserved to wait for the holder to settle.
+     */
+    public ApiFuture<java.util.Optional<Reservation>> findReservation(String userId, String pageKey) {
+        DocumentReference save = save(account(userId), pageKey);
+        return com.google.api.core.ApiFutures.transform(save.get(),
+                snapshot -> snapshot.exists()
+                        ? java.util.Optional.of(readReservation(snapshot))
+                        : java.util.Optional.<Reservation>empty(),
+                com.google.common.util.concurrent.MoreExecutors.directExecutor());
+    }
+
+    /**
      * Settles confirmed page success (SPEND) or definitive failure (RELEASE) under the operation ID the
      * caller received from {@link #reserve}. Settling again with the same operation ID returns the
      * recorded outcome; a different outcome fails. Ambiguous storage outcomes must leave the reservation

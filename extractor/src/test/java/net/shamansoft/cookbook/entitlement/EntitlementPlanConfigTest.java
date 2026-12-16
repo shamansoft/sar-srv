@@ -30,7 +30,7 @@ class EntitlementPlanConfigTest {
 
         return new EntitlementPlanConfig(
                 plans,
-                new EntitlementPlanConfig.Timeouts(500, 1000, null)
+                new EntitlementPlanConfig.Timeouts(500, 1000, null, null, null)
         );
     }
 
@@ -71,7 +71,7 @@ class EntitlementPlanConfigTest {
 
         EntitlementPlanConfig config = new EntitlementPlanConfig(
                 plans,
-                new EntitlementPlanConfig.Timeouts(500, 1000, null)
+                new EntitlementPlanConfig.Timeouts(500, 1000, null, null, null)
         );
 
         assertThat(config.dailyLimit(UserTier.PRO, Operation.RECIPE_EXTRACTION)).isEqualTo(0);
@@ -81,7 +81,7 @@ class EntitlementPlanConfigTest {
     void dailyLimit_nullPlans_returnsZero() {
         EntitlementPlanConfig config = new EntitlementPlanConfig(
                 null,
-                new EntitlementPlanConfig.Timeouts(500, 1000, null)
+                new EntitlementPlanConfig.Timeouts(500, 1000, null, null, null)
         );
 
         assertThat(config.dailyLimit(UserTier.FREE, Operation.RECIPE_EXTRACTION)).isEqualTo(0);
@@ -112,7 +112,7 @@ class EntitlementPlanConfigTest {
 
         EntitlementPlanConfig config = new EntitlementPlanConfig(
                 plans,
-                new EntitlementPlanConfig.Timeouts(500, 1000, null)
+                new EntitlementPlanConfig.Timeouts(500, 1000, null, null, null)
         );
 
         assertThatThrownBy(config::validate)
@@ -142,7 +142,7 @@ class EntitlementPlanConfigTest {
 
         EntitlementPlanConfig config = new EntitlementPlanConfig(
                 plans,
-                new EntitlementPlanConfig.Timeouts(500, 1000, null)
+                new EntitlementPlanConfig.Timeouts(500, 1000, null, null, null)
         );
 
         assertThatThrownBy(config::validate)
@@ -155,7 +155,7 @@ class EntitlementPlanConfigTest {
     void validate_nullPlans_throwsIllegalStateException() {
         EntitlementPlanConfig config = new EntitlementPlanConfig(
                 null,
-                new EntitlementPlanConfig.Timeouts(500, 1000, null)
+                new EntitlementPlanConfig.Timeouts(500, 1000, null, null, null)
         );
 
         assertThatThrownBy(config::validate)
