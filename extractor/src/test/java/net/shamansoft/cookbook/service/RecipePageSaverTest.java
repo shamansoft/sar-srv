@@ -42,6 +42,8 @@ class RecipePageSaverTest {
     private static final String TOKEN = "token";
     private static final String FOLDER = "folder";
     private static final Instant NOW = Instant.parse("2026-12-15T12:00:00Z");
+    /** Storage modification time of files from a previous save, before this reservation. */
+    private static final Instant MODIFIED = NOW.minusSeconds(86_400);
     private static final UrlKeyService URLS = new UrlKeyService();
     private static final String PAGE = PageKey.forUrl(URLS, URL);
     private static final RecipeSerializer SERIALIZER = new RecipeSerializer();
@@ -91,7 +93,7 @@ class RecipePageSaverTest {
     }
 
     private static StorageProvider.SourceFile file(String id, int output) {
-        return new StorageProvider.SourceFile(id, id + ".yaml", output, "url-" + id);
+        return new StorageProvider.SourceFile(id, id + ".yaml", output, "url-" + id, MODIFIED);
     }
 
     private List<RecipeItemResult> saveAll(Recipe... recipes) {
@@ -222,7 +224,7 @@ class RecipePageSaverTest {
 
     @Test
     void aTitleOnlyDropboxFileFromThisPageIsRenamedWithItsUserData() throws Exception {
-        var titleOnly = new StorageProvider.SourceFile("id:old", "pie.yaml", 0, "url-old");
+        var titleOnly = new StorageProvider.SourceFile("id:old", "pie.yaml", 0, "url-old", MODIFIED);
         when(provider.findTitleOnlyRecipeFile(TOKEN, FOLDER, "Pie")).thenReturn(Optional.of(titleOnly));
         when(provider.getFileContent(TOKEN, "id:old")).thenReturn(stored(recipe("Pie", "Old step"), null, null));
 
@@ -239,7 +241,7 @@ class RecipePageSaverTest {
 
     @Test
     void anUnchangedTitleOnlyFileIsFreeAndKeepsItsName() throws Exception {
-        var titleOnly = new StorageProvider.SourceFile("id:old", "pie.yaml", 0, "url-old");
+        var titleOnly = new StorageProvider.SourceFile("id:old", "pie.yaml", 0, "url-old", MODIFIED);
         when(provider.findTitleOnlyRecipeFile(TOKEN, FOLDER, "Pie")).thenReturn(Optional.of(titleOnly));
         when(provider.getFileContent(TOKEN, "id:old")).thenReturn(storedUnchanged(pie(), NOW.minusSeconds(60)));
 
@@ -250,7 +252,7 @@ class RecipePageSaverTest {
 
     @Test
     void aTitleOnlyFileFromAnotherSourceIsLeftAlone() throws Exception {
-        var titleOnly = new StorageProvider.SourceFile("id:other", "pie.yaml", 0, "url-other");
+        var titleOnly = new StorageProvider.SourceFile("id:other", "pie.yaml", 0, "url-other", MODIFIED);
         when(provider.findTitleOnlyRecipeFile(TOKEN, FOLDER, "Pie")).thenReturn(Optional.of(titleOnly));
         Recipe other = new Recipe(true, "1.0.0", "1.0.0",
                 new RecipeMetadata("Pie", "https://other.example/pie", null, "en", null, null, null, 4,
@@ -268,7 +270,7 @@ class RecipePageSaverTest {
 
     @Test
     void anUnreadableTitleOnlyFileIsLeftAlone() {
-        var titleOnly = new StorageProvider.SourceFile("id:bad", "pie.yaml", 0, "url-bad");
+        var titleOnly = new StorageProvider.SourceFile("id:bad", "pie.yaml", 0, "url-bad", MODIFIED);
         when(provider.findTitleOnlyRecipeFile(TOKEN, FOLDER, "Pie")).thenReturn(Optional.of(titleOnly));
         when(provider.getFileContent(TOKEN, "id:bad")).thenReturn("not: [valid");
 
@@ -280,7 +282,7 @@ class RecipePageSaverTest {
 
     @Test
     void aFailedDeleteAfterTheRenameStillSucceeds() throws Exception {
-        var titleOnly = new StorageProvider.SourceFile("id:old", "pie.yaml", 0, "url-old");
+        var titleOnly = new StorageProvider.SourceFile("id:old", "pie.yaml", 0, "url-old", MODIFIED);
         when(provider.findTitleOnlyRecipeFile(TOKEN, FOLDER, "Pie")).thenReturn(Optional.of(titleOnly));
         when(provider.getFileContent(TOKEN, "id:old")).thenReturn(stored(pie(), null, null));
         doThrow(new IllegalStateException("dropbox 500")).when(provider).deleteTitleOnlyRecipeFile(TOKEN, titleOnly);
@@ -366,5 +368,74 @@ class RecipePageSaverTest {
         assertThat(RecipePageSaver.definitive(
                 HttpClientErrorException.create(HttpStatus.REQUEST_TIMEOUT, "x", null, null, null))).isFalse();
         assertThat(RecipePageSaver.definitive(new IllegalStateException("x"))).isFalse();
+    }
+
+    // ---- a matched file is a previous save only if modified in storage before the reservation ---------
+
+    private StorageProvider.SourceFile fileModifiedAt(String id, Instant modifiedAt) {
+        return new StorageProvider.SourceFile(id, id + ".yaml", 1, "url-" + id, modifiedAt);
+    }
+
+    @Test
+    void aFileWrittenDuringThisReservationIsChargedNotReleased() throws Exception {
+        // Another request's write landed after this reservation was authorized: identical, recent, but not
+        // a previous save.
+        when(save.authorizedAt()).thenReturn(NOW.minusSeconds(30));
+        pageHas(fileModifiedAt("f1", NOW.minusSeconds(10)));
+        when(provider.getFileContent(TOKEN, "f1")).thenReturn(storedUnchanged(pie(), NOW.minusSeconds(86_400)));
+
+        saveAll(pie());
+
+        verify(save).spend();
+        verify(save, never()).release();
+        writtenInPlace("f1");
+    }
+
+    @Test
+    void aTakeoverFindingTheStaleHoldersLandedWriteIsCharged() throws Exception {
+        // The reservation was authorized 20 minutes ago; its first holder's ambiguous upload landed 18
+        // minutes ago, and this takeover keeps the original authorizedAt.
+        when(save.authorizedAt()).thenReturn(NOW.minusSeconds(1200));
+        pageHas(fileModifiedAt("f1", NOW.minusSeconds(1080)));
+        when(provider.getFileContent(TOKEN, "f1")).thenReturn(storedUnchanged(pie(), NOW.minusSeconds(1080)));
+
+        saveAll(pie());
+
+        verify(save).spend();
+        verify(save, never()).release();
+    }
+
+    @Test
+    void aFileModifiedExactlyAtAuthorizationIsCharged() throws Exception {
+        when(save.authorizedAt()).thenReturn(NOW.minusSeconds(30));
+        pageHas(fileModifiedAt("f1", NOW.minusSeconds(30)));
+        when(provider.getFileContent(TOKEN, "f1")).thenReturn(storedUnchanged(pie(), NOW.minusSeconds(86_400)));
+
+        saveAll(pie());
+
+        verify(save).spend();
+    }
+
+    @Test
+    void aFileFromBeforeTheReservationIsAPreviousSaveEvenWithAnOldCacheExtractionTime() throws Exception {
+        // A cache hit carries an older extracted_at; what decides "previous save" is the storage time.
+        when(save.authorizedAt()).thenReturn(NOW.minusSeconds(30));
+        pageHas(fileModifiedAt("f1", NOW.minusSeconds(31)));
+        when(provider.getFileContent(TOKEN, "f1")).thenReturn(storedUnchanged(pie(), NOW.minusSeconds(86_400 * 60)));
+
+        saveAll(pie());
+
+        verify(save).release();
+        verify(save, never()).spend();
+    }
+
+    @Test
+    void anUnknownModificationTimeIsCharged() throws Exception {
+        pageHas(fileModifiedAt("f1", null));
+        when(provider.getFileContent(TOKEN, "f1")).thenReturn(storedUnchanged(pie(), NOW.minusSeconds(60)));
+
+        saveAll(pie());
+
+        verify(save).spend();
     }
 }

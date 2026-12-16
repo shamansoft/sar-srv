@@ -178,6 +178,14 @@ public class PageSaveBilling {
             this.authorization = authorization;
         }
 
+        /**
+         * When the reservation was first authorized (kept by a takeover), or null for an unmetered save. A
+         * file modified at or after this time was written under this reservation, not by a previous save.
+         */
+        public java.time.Instant authorizedAt() {
+            return authorization == null ? null : authorization.reservation().authorizedAt();
+        }
+
         /** Whether this save holds a reservation that it must settle. */
         public boolean holder() {
             return authorization != null;

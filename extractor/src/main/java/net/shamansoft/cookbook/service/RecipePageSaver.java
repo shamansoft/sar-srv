@@ -29,9 +29,10 @@ import java.util.stream.Collectors;
  *   <li>Each output is matched to the page's existing file by output index (Drive {@code appProperties},
  *       Dropbox name suffix). On Dropbox, an output without a match may claim a title-only file saved
  *       before page suffixes, but only if the {@code source} inside it is the same page.</li>
- *   <li>Re-grab rule: when every output matches a file with the same {@code source_hash}, extracted less
- *       than three calendar months ago, and the page has no extra outputs, nothing is written and the
- *       reservation is released (free). Otherwise the files are written and one unit is spent.</li>
+ *   <li>Re-grab rule: when every output matches a file from a previous save (modified in storage before
+ *       this reservation was authorized) with the same {@code source_hash}, extracted less than three
+ *       calendar months ago, and the page has no extra outputs, nothing is written and the reservation is
+ *       released (free). Otherwise the files are written and one unit is spent.</li>
  *   <li>A matched file is updated in place (same Drive id or Dropbox path), even when its title changed.
  *       A claimed title-only Dropbox file is rewritten under the page-suffixed name and then deleted.
  *       Only a genuinely new output gets a new title-based file.</li>
@@ -68,7 +69,9 @@ public class RecipePageSaver {
             }
             List<Recipe> stamped = recipes.stream().map(this::withExtractionFacts).toList();
             PageFiles existing = findPageFiles(provider, storage, pageKey, stamped, fallbackTitle);
-            if (existing.unchanged(stamped, clock.instant())) {
+            Instant now = clock.instant();
+            Instant reservedAt = save.authorizedAt() != null ? save.authorizedAt() : now;
+            if (existing.unchanged(stamped, now, reservedAt)) {
                 log.info("Re-grab of an unchanged page; returning {} existing file(s) without a charge", stamped.size());
                 save.release();
                 return existing.results();
@@ -275,13 +278,22 @@ public class RecipePageSaver {
 
     private record PageFiles(List<Match> matches, boolean extraOutputs) {
 
-        boolean unchanged(List<Recipe> stamped, Instant now) {
+        /**
+         * @param reservedAt when this page's reservation was authorized: only a file modified in storage
+         *                   before it is a previous save. A newer file was written under this reservation
+         *                   (for example an ambiguous write that landed before a takeover), so it is charged.
+         */
+        boolean unchanged(List<Recipe> stamped, Instant now, Instant reservedAt) {
             if (extraOutputs) {
                 return false;
             }
             for (int i = 0; i < stamped.size(); i++) {
                 Match match = matches.get(i);
                 if (match == null || match.recipe() == null || match.recipe().metadata() == null) {
+                    return false;
+                }
+                Instant modifiedAt = match.file().modifiedAt();
+                if (modifiedAt == null || !modifiedAt.isBefore(reservedAt)) {
                     return false;
                 }
                 String previousHash = match.recipe().metadata().sourceHash();

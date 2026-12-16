@@ -55,7 +55,7 @@ class DropboxPageLookupTest {
                 .andExpect(jsonPath("$.limit").value(2000))
                 .andRespond(withSuccess("""
                         {"entries":[
-                          {".tag":"file","id":"id:1","name":"apple-pie--0123456789.yaml","path_display":"/Sub/apple-pie--0123456789.yaml"},
+                          {".tag":"file","id":"id:1","name":"apple-pie--0123456789.yaml","path_display":"/Sub/apple-pie--0123456789.yaml","server_modified":"2026-12-01T10:00:00Z"},
                           {".tag":"file","id":"id:2","name":"apple-pie.yaml","path_display":"/Sub/apple-pie.yaml"},
                           {".tag":"file","id":"id:3","name":"tart--9999999999.yaml","path_display":"/Sub/tart--9999999999.yaml"},
                           {".tag":"folder","id":"id:4","name":"x--0123456789.yaml","path_display":"/Sub/x--0123456789.yaml"}],
@@ -71,8 +71,9 @@ class DropboxPageLookupTest {
         var files = provider.findRecipeFilesByPage("token", "/Sub", KEY);
 
         assertThat(files).containsExactly(
-                new StorageProvider.SourceFile("id:1", "apple-pie--0123456789.yaml", 1, "https://www.dropbox.com/home"),
-                new StorageProvider.SourceFile("id:5", "tart--0123456789-2.yaml", 2, "https://www.dropbox.com/home"));
+                new StorageProvider.SourceFile("id:1", "apple-pie--0123456789.yaml", 1, "https://www.dropbox.com/home",
+                        java.time.Instant.parse("2026-12-01T10:00:00Z")),
+                new StorageProvider.SourceFile("id:5", "tart--0123456789-2.yaml", 2, "https://www.dropbox.com/home", null));
         server.verify();
     }
 
@@ -116,7 +117,7 @@ class DropboxPageLookupTest {
         expectMetadata("/Sub/apple-pie.yaml", true);
 
         assertThat(provider.findTitleOnlyRecipeFile("token", "/Sub", "Apple Pie"))
-                .contains(new StorageProvider.SourceFile("id:1", "x", 0, "https://www.dropbox.com/home"));
+                .contains(new StorageProvider.SourceFile("id:1", "x", 0, "https://www.dropbox.com/home", null));
         server.verify();
     }
 
@@ -146,7 +147,7 @@ class DropboxPageLookupTest {
                 .andExpect(jsonPath("$.path").value("id:1"))
                 .andRespond(withSuccess("{\"metadata\":{}}", MediaType.APPLICATION_JSON));
 
-        provider.deleteTitleOnlyRecipeFile("token", new StorageProvider.SourceFile("id:1", "apple-pie.yaml", 0, "u"));
+        provider.deleteTitleOnlyRecipeFile("token", new StorageProvider.SourceFile("id:1", "apple-pie.yaml", 0, "u", null));
         server.verify();
     }
 }

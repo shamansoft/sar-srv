@@ -321,7 +321,10 @@ class RecipeSaveBillingIT {
                 .containsEntry("resetsAt", resetsAt);
     }
 
-    /** Makes Drive return the file written by the last save as the page's tagged file. */
+    /**
+     * Makes Drive return the file written by the last save as the page's tagged file, modified at the
+     * test clock's current time (when that save ran).
+     */
     private void rememberSavedFile(String url) {
         List<LoggedRequest> uploads = findAll(postRequestedFor(urlPathEqualTo("/files"))
                 .withQueryParam("uploadType", equalTo("multipart")));
@@ -333,8 +336,8 @@ class RecipeSaveBillingIT {
                 .withQueryParam("q", containing("appProperties has"))
                 .atPriority(1)
                 .willReturn(okJson("""
-                        {"files":[{"id":"file-456","name":"chocolate-chip-cookies.yaml",
-                          "appProperties":{"sarPageKey":"%s","sarOutput":"1"}}]}""".formatted(pageKey))));
+                        {"files":[{"id":"file-456","name":"chocolate-chip-cookies.yaml","modifiedTime":"%s",
+                          "appProperties":{"sarPageKey":"%s","sarOutput":"1"}}]}""".formatted(CLOCK.instant(), pageKey))));
         stubFor(get(urlPathEqualTo("/files/file-456"))
                 .withQueryParam("alt", equalTo("media"))
                 .willReturn(aResponse().withStatus(200).withBody(yaml)));

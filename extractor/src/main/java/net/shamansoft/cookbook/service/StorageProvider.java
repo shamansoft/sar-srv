@@ -3,6 +3,7 @@ package net.shamansoft.cookbook.service;
 import net.shamansoft.cookbook.client.GoogleDrive;
 import net.shamansoft.cookbook.dto.StorageType;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -95,8 +96,19 @@ public interface StorageProvider {
     }
 
     /**
-     * A recipe file found by page key, with the output index it was saved as and its browser link.
+     * A recipe file found by page key, with the output index it was saved as, its browser link and its
+     * last modification time in storage (Drive {@code modifiedTime}, Dropbox {@code server_modified};
+     * null when unknown).
      */
-    record SourceFile(String id, String name, int output, String url) {
+    record SourceFile(String id, String name, int output, String url, Instant modifiedAt) {
+
+        /** Parses a storage timestamp (RFC 3339); null when absent or unreadable. */
+        public static Instant parseTime(String value) {
+            try {
+                return value == null ? null : Instant.parse(value);
+            } catch (java.time.format.DateTimeParseException e) {
+                return null;
+            }
+        }
     }
 }

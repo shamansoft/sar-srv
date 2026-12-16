@@ -73,7 +73,7 @@ public class DropboxStorageProvider implements StorageProvider {
         try {
             DropboxClient.FileEntry e = dropboxClient.getMetadata(path, accessToken);
             return Optional.of(new SourceFile(e.id(), e.name(), 0,
-                    webUrl(e.pathDisplay() != null ? e.pathDisplay() : path)));
+                    webUrl(e.pathDisplay() != null ? e.pathDisplay() : path), SourceFile.parseTime(e.serverModified())));
         } catch (ClientException notFound) {
             return Optional.empty();
         }
@@ -157,7 +157,8 @@ public class DropboxStorageProvider implements StorageProvider {
                 Matcher m = file.name() == null ? null : name.matcher(file.name());
                 if (m != null && m.matches()) {
                     found.add(new SourceFile(file.id(), file.name(), m.group(1) == null ? 1 : Integer.parseInt(m.group(1)),
-                            webUrl(file.pathDisplay() != null ? file.pathDisplay() : joinPath(folderId, file.name()))));
+                            webUrl(file.pathDisplay() != null ? file.pathDisplay() : joinPath(folderId, file.name())),
+                            SourceFile.parseTime(file.serverModified())));
                 }
             }
             if (!page.hasMore()) {

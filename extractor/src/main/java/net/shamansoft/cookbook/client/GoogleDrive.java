@@ -260,7 +260,7 @@ public class GoogleDrive {
                         var builder = uri.path("/files")
                                 .queryParam("q", "{q}")
                                 .queryParam("pageSize", "100")
-                                .queryParam("fields", "files(id,name,appProperties),nextPageToken");
+                                .queryParam("fields", "files(id,name,appProperties,modifiedTime),nextPageToken");
                         if (token != null) {
                             builder.queryParam("pageToken", "{pageToken}");
                             return builder.build(query, token);
@@ -279,7 +279,8 @@ public class GoogleDrive {
                 for (Map<String, Object> file : files) {
                     Map<String, String> props = file.get("appProperties") instanceof Map<?, ?> m
                             ? (Map<String, String>) m : Map.of();
-                    found.add(new TaggedFile((String) file.get("id"), (String) file.get("name"), props));
+                    found.add(new TaggedFile((String) file.get("id"), (String) file.get("name"), props,
+                            (String) file.get("modifiedTime")));
                 }
             }
             pageToken = (String) response.get("nextPageToken");
@@ -441,7 +442,7 @@ public class GoogleDrive {
         }
     }
 
-    public record TaggedFile(String id, String name, Map<String, String> appProperties) {
+    public record TaggedFile(String id, String name, Map<String, String> appProperties, String modifiedTime) {
     }
 
     public record DriveFileListResult(java.util.List<DriveFileInfo> files, String nextPageToken) {

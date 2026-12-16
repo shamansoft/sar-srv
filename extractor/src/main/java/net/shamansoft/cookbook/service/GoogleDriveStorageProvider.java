@@ -57,7 +57,7 @@ public class GoogleDriveStorageProvider implements StorageProvider {
     public List<SourceFile> findRecipeFilesByPage(String accessToken, String folderId, String pageKey) {
         return googleDriveService.findFilesByPageKey(accessToken, folderId, pageKey).stream()
                 .map(f -> new SourceFile(f.id(), f.name(), outputIndex(f.appProperties().get(GoogleDrive.SAR_OUTPUT)),
-                        new GoogleDrive.Item(f.id(), f.name()).url()))
+                        new GoogleDrive.Item(f.id(), f.name()).url(), SourceFile.parseTime(f.modifiedTime())))
                 .toList();
     }
 
