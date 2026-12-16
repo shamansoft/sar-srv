@@ -159,7 +159,7 @@ entitlement:
     join-poll-ms: 1000
 ```
 
-**Startup validation:** `EntitlementPlanConfig` asserts every `UserTier × Operation` pair has an explicit entry. Missing config throws `IllegalStateException` at startup — silent zero-quota bugs are surfaced immediately.
+**Startup validation:** `EntitlementPlanConfig` asserts every `UserTier × Operation` pair has an explicit entry. Missing config throws `IllegalStateException` at startup — silent zero-quota bugs are surfaced immediately. `RECIPE_EXTRACTION` also needs `monthly`, and the FREE recipe daily and monthly limits must be nonnegative: -1 = unlimited is for PRO/ENTERPRISE only.
 
 ---
 

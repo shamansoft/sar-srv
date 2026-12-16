@@ -179,4 +179,22 @@ class EntitlementPlanConfigTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("monthly");
     }
+
+    @Test
+    void validate_negativeFreeRecipeLimits_throw() {
+        for (var limit : java.util.List.of(new EntitlementPlanConfig.PlanLimit(-1, 10),
+                new EntitlementPlanConfig.PlanLimit(2, -1))) {
+            EntitlementPlanConfig config = fullConfig();
+            config.plans().get(UserTier.FREE).put(Operation.RECIPE_EXTRACTION, limit);
+
+            assertThatThrownBy(config::validate)
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("PRO/ENTERPRISE only");
+        }
+    }
+
+    @Test
+    void validate_unlimitedPaidRecipeLimits_pass() {
+        fullConfig().validate();
+    }
 }

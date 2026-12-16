@@ -274,9 +274,9 @@ writes nothing: it waits for that reservation to settle, then starts over from r
 `join-wait-ms`). PRO and ENTERPRISE skip billing entirely. See `docs/plans/20261204-payments-entitlements-and-recipe-credits.md`.
 
 Other operations keep the AOP check (`@CheckEntitlement`, `EntitlementAspect`, `EntitlementService`):
-- `entitlement.plans.{FREE|PRO|ENTERPRISE}.{RECIPE_EXTRACTION|YOUTUBE_EXTRACTION}.daily` — daily limit (-1 = unlimited for PRO/ENTERPRISE)
+- `entitlement.plans.{FREE|PRO|ENTERPRISE}.{RECIPE_EXTRACTION|YOUTUBE_EXTRACTION}.daily` — daily limit (-1 = unlimited, for PRO/ENTERPRISE only)
 - `ENTITLEMENT_FREE_RECIPE_DAILY` env var (default: 2) — FREE tier recipe daily limit
-- `ENTITLEMENT_FREE_RECIPE_MONTHLY` env var (default: 10) — FREE tier recipe monthly limit (`entitlement.plans.*.RECIPE_EXTRACTION.monthly`, required; -1 = unlimited)
+- `ENTITLEMENT_FREE_RECIPE_MONTHLY` env var (default: 10) — FREE tier recipe monthly limit (`entitlement.plans.*.RECIPE_EXTRACTION.monthly`, required; -1 = unlimited for PRO/ENTERPRISE only — a negative FREE recipe daily or monthly limit fails startup)
 - `ENTITLEMENT_FREE_YOUTUBE_DAILY` env var (default: 1) — FREE tier YouTube daily limit
 - `entitlement.timeouts.check-ms` (default: 500) — timeout for Firestore profile load (read)
 - `entitlement.timeouts.increment-ms` (default: 1000) — timeout for quota `checkAndIncrement` and `deductCredit` (both are Firestore write transactions)

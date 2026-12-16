@@ -19,8 +19,8 @@ public record EntitlementPlanConfig(
 ) {
 
     /**
-     * @param daily   limit per UTC day (-1 = unlimited)
-     * @param monthly limit per UTC calendar month (-1 = unlimited); required for
+     * @param daily   limit per UTC day (-1 = unlimited, PRO/ENTERPRISE only for recipe extraction)
+     * @param monthly limit per UTC calendar month (-1 = unlimited, PRO/ENTERPRISE only); required for
      *                {@link Operation#RECIPE_EXTRACTION}, unused by other operations
      */
     public record PlanLimit(int daily, Integer monthly) {}
@@ -70,7 +70,8 @@ public record EntitlementPlanConfig(
 
     /**
      * Returns the monthly limit for the given tier and operation: -1 (unlimited) when not configured.
-     * Startup validation requires it for {@link Operation#RECIPE_EXTRACTION}.
+     * Startup validation requires it for {@link Operation#RECIPE_EXTRACTION}, and requires a nonnegative
+     * value for FREE there; -1 = unlimited applies to PRO/ENTERPRISE only.
      */
     public int monthlyLimit(UserTier tier, Operation operation) {
         if (plans == null || plans.get(tier) == null) return -1;
@@ -97,6 +98,13 @@ public record EntitlementPlanConfig(
                     throw new IllegalStateException(
                             "Missing monthly limit for tier=" + tier + " operation=" + op +
                             ". Add entitlement.plans." + tier + "." + op + ".monthly");
+                }
+                // FREE recipe saves are metered per page; the billing store has no unlimited free quota.
+                if (tier == UserTier.FREE && op == Operation.RECIPE_EXTRACTION
+                        && (tierPlans.get(op).daily() < 0 || tierPlans.get(op).monthly() < 0)) {
+                    throw new IllegalStateException(
+                            "FREE " + op + " daily and monthly limits must be nonnegative "
+                                    + "(-1 = unlimited is for PRO/ENTERPRISE only)");
                 }
             }
         }
