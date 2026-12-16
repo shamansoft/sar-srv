@@ -26,6 +26,9 @@ import java.util.concurrent.TimeoutException;
  * {@link DatabaseUnavailableException} (HTTP 503). A denied page raises {@link EntitlementException}
  * (HTTP 429, same body as before). Like the aspect, it publishes the {@link EntitlementResult} for
  * {@link EntitlementResponseAdvice} to turn into {@code X-Quota-*} headers.
+ * <p>
+ * PRO and ENTERPRISE skip billing entirely. A FREE request that finds the page's reservation open waits
+ * for it to settle and then reserves again; it never saves alongside the holder.
  */
 @Service
 @Slf4j

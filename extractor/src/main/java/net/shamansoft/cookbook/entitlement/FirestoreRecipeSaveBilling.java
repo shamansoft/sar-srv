@@ -54,7 +54,8 @@ public class FirestoreRecipeSaveBilling {
     /**
      * Reserves funding for one page. Tier must be resolved by the server. ACQUIRED and TAKEOVER give the
      * caller the returned operation ID and the right to run the save; JOIN means another request for the
-     * same page holds an open reservation, and nothing is charged.
+     * same page holds an open reservation, and nothing is charged: the caller must not save, but wait for
+     * that reservation to settle or expire and reserve again.
      */
     public ApiFuture<Authorization> reserve(String userId, String pageKey,
                                             UserTier tier, long dailyLimit, long monthlyLimit) {
