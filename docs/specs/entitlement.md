@@ -147,6 +147,7 @@ entitlement:
   timeouts:
     check-ms: 500      # profile load (read)
     increment-ms: 1000 # checkAndIncrement + deductCredit (write transactions)
+    billing-ms: ${ENTITLEMENT_BILLING_TIMEOUT_MS:3000}  # recipe-save billing reserve + settle; timeout → 503
 ```
 
 **Startup validation:** `EntitlementPlanConfig` asserts every `UserTier × Operation` pair has an explicit entry. Missing config throws `IllegalStateException` at startup — silent zero-quota bugs are surfaced immediately.

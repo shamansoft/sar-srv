@@ -90,7 +90,7 @@ public class PageSaveBilling {
     }
 
     private long timeoutMs() {
-        return planConfig.timeouts().incrementMs();
+        return planConfig.timeouts().billingTimeoutMs();
     }
 
     private static UserTier requestTierHint() {

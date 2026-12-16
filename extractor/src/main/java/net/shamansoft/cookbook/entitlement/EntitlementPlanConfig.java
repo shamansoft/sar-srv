@@ -25,7 +25,19 @@ public record EntitlementPlanConfig(
      */
     public record PlanLimit(int daily, Integer monthly) {}
 
-    public record Timeouts(int checkMs, int incrementMs) {}
+    /**
+     * @param checkMs     profile load (read)
+     * @param incrementMs legacy quota transactions ({@code checkAndIncrement}, {@code deductCredit})
+     * @param billingMs   recipe-save billing transactions (reserve and settle); a timeout refuses the save
+     *                    with 503. Defaults to {@value #DEFAULT_BILLING_MS} ms when not configured.
+     */
+    public record Timeouts(int checkMs, int incrementMs, Integer billingMs) {
+        public static final int DEFAULT_BILLING_MS = 3000;
+
+        public int billingTimeoutMs() {
+            return billingMs == null ? DEFAULT_BILLING_MS : billingMs;
+        }
+    }
 
     /**
      * Returns the daily limit for the given tier and operation.

@@ -65,6 +65,7 @@ entitlement:
   timeouts:
     check-ms: 500
     increment-ms: 1000
+    billing-ms: 3000
 
 logging:
   level:

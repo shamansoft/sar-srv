@@ -56,7 +56,7 @@ class PageSaveBillingTest {
             plans.put(tier, ops);
         }
         billing = new PageSaveBilling(store, entitlementService,
-                new EntitlementPlanConfig(plans, new EntitlementPlanConfig.Timeouts(500, 100)),
+                new EntitlementPlanConfig(plans, new EntitlementPlanConfig.Timeouts(500, 1000, 100)),
                 new SimpleMeterRegistry());
         request = new MockHttpServletRequest();
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
@@ -209,5 +209,36 @@ class PageSaveBillingTest {
     @Test
     void missingUserIsUnauthenticated() {
         assertThatThrownBy(() -> billing.begin(" ", PAGE)).isInstanceOf(EntitlementAuthException.class);
+    }
+
+    @Test
+    void billingUsesItsOwnTimeoutDefaultingTo3000Ms() {
+        assertThat(new EntitlementPlanConfig.Timeouts(500, 1000, null).billingTimeoutMs()).isEqualTo(3000);
+        assertThat(new EntitlementPlanConfig.Timeouts(500, 1000, 250).billingTimeoutMs()).isEqualTo(250);
+    }
+
+    @Test
+    void aReserveSlowerThanTheLegacyIncrementTimeoutButWithinBillingMsSucceeds() {
+        Map<UserTier, Map<Operation, EntitlementPlanConfig.PlanLimit>> plans = new EnumMap<>(UserTier.class);
+        for (UserTier tier : UserTier.values()) {
+            plans.put(tier, new EnumMap<>(Map.of(
+                    Operation.RECIPE_EXTRACTION, new EntitlementPlanConfig.PlanLimit(2, 10),
+                    Operation.YOUTUBE_EXTRACTION, new EntitlementPlanConfig.PlanLimit(1, null))));
+        }
+        billing = new PageSaveBilling(store, entitlementService,
+                new EntitlementPlanConfig(plans, new EntitlementPlanConfig.Timeouts(500, 20, 2000)),
+                new SimpleMeterRegistry());
+        SettableApiFuture<Authorization> slow = SettableApiFuture.create();
+        when(store.reserve(anyString(), anyString(), any(), anyLong(), anyLong())).thenReturn(slow);
+        new Thread(() -> {
+            try {
+                Thread.sleep(200);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+            slow.set(auth(Disposition.ACQUIRED, Funding.FREE, new RecipeSaveQuota(2, 1, 10, 1, 0)));
+        }).start();
+
+        assertThat(billing.begin(USER, PAGE).holder()).isTrue();
     }
 }

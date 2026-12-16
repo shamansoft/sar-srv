@@ -47,7 +47,7 @@ class EntitlementServiceTest {
     void setUp() {
         meterRegistry = new SimpleMeterRegistry();
         Clock clock = Clock.fixed(FIXED_NOW, ZoneOffset.UTC);
-        lenient().when(planConfig.timeouts()).thenReturn(new EntitlementPlanConfig.Timeouts(500, 1000));
+        lenient().when(planConfig.timeouts()).thenReturn(new EntitlementPlanConfig.Timeouts(500, 1000, null));
         service = new EntitlementService(entitlementRepository, userProfileRepository, planConfig, meterRegistry, clock);
     }
 

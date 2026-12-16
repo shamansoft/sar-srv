@@ -451,6 +451,7 @@ entitlement:
   timeouts:
     check-ms: 500
     increment-ms: 1000
+    billing-ms: ${ENTITLEMENT_BILLING_TIMEOUT_MS:3000}
 
 # ------------------------------------------------------------------------------
 # SPRING BOOT ACTUATOR ENDPOINTS

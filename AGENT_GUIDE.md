@@ -271,6 +271,7 @@ Per-user daily quota system enforced via AOP (`@CheckEntitlement`):
 - `ENTITLEMENT_FREE_YOUTUBE_DAILY` env var (default: 1) — FREE tier YouTube daily limit
 - `entitlement.timeouts.check-ms` (default: 500) — timeout for Firestore profile load (read)
 - `entitlement.timeouts.increment-ms` (default: 1000) — timeout for quota `checkAndIncrement` and `deductCredit` (both are Firestore write transactions)
+- `entitlement.timeouts.billing-ms` (`ENTITLEMENT_BILLING_TIMEOUT_MS`, default: 3000) — timeout for the recipe-save billing transactions (reserve, settle); a reserve timeout refuses the save with 503
 - Startup validation: all `UserTier × Operation` pairs must be present; missing entry fails startup
 - **Timeout asymmetry**: `checkAndIncrement` timeout → `CIRCUIT_OPEN` (fail-open, request **allowed**); `deductCredit` timeout → `OptionalInt.empty()` (fail-safe, treated as no credits, falls through to `DENIED_QUOTA`)
 - **Fail-open on timeout (`CIRCUIT_OPEN`)**: If Firestore exceeds `increment-ms` on a quota check, the request is **allowed** (not rejected). `X-Quota-Outcome: CIRCUIT_OPEN` appears in the response. Quota DB unavailability does not degrade API availability.
