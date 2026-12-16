@@ -34,12 +34,7 @@ public class EntitlementService {
      */
     public EntitlementResult check(String userId, UserTier tierHint, Operation operation) {
         // Step 1-2: Determine tier (skip profile load if tier hint provided)
-        UserTier tier;
-        if (tierHint != null) {
-            tier = tierHint;
-        } else {
-            tier = loadTierFromProfile(userId);
-        }
+        UserTier tier = resolveTier(userId, tierHint);
 
         // Step 3: Paid users skip quota entirely
         if (tier != UserTier.FREE) {
@@ -94,6 +89,14 @@ public class EntitlementService {
             record(operation, EntitlementOutcome.DENIED_QUOTA);
             return new EntitlementResult(false, EntitlementOutcome.DENIED_QUOTA, 0, null, window.resetAt());
         }
+    }
+
+    /**
+     * The tier from the Firebase claim when present, otherwise from the user's profile (FREE when the
+     * profile is missing or cannot be read in time).
+     */
+    public UserTier resolveTier(String userId, UserTier tierHint) {
+        return tierHint != null ? tierHint : loadTierFromProfile(userId);
     }
 
     /**
