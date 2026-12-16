@@ -438,4 +438,23 @@ class RecipePageSaverTest {
 
         verify(save).spend();
     }
+
+    @Test
+    void twoOutputsWithOneTitleCannotBothClaimTheTitleOnlyFile() throws Exception {
+        var titleOnly = new StorageProvider.SourceFile("id:old", "pie.yaml", 0, "url-old", MODIFIED);
+        when(provider.findTitleOnlyRecipeFile(TOKEN, FOLDER, "Pie")).thenReturn(Optional.of(titleOnly));
+        when(provider.getFileContent(TOKEN, "id:old")).thenReturn(stored(recipe("Pie", "Old step"), null, null));
+
+        saveAll(pie(), pie());
+
+        ArgumentCaptor<String> yaml = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<StorageProvider.SourceTag> tag = ArgumentCaptor.forClass(StorageProvider.SourceTag.class);
+        verify(provider, times(2)).uploadRecipeYaml(eq(TOKEN), eq(FOLDER), anyString(), yaml.capture(), tag.capture());
+        assertThat(tag.getAllValues()).extracting(StorageProvider.SourceTag::output).containsExactly(1, 2);
+        assertThat(parser.parse(yaml.getAllValues().get(0)).userTags()).containsExactly("weeknight");
+        assertThat(parser.parse(yaml.getAllValues().get(1)).userTags()).isEmpty();
+        verify(provider, times(1)).getFileContent(TOKEN, "id:old");
+        verify(provider, times(1)).deleteTitleOnlyRecipeFile(TOKEN, titleOnly);
+        verify(save).spend();
+    }
 }
