@@ -1,9 +1,12 @@
 package net.shamansoft.cookbook.repository;
 
 import com.google.api.core.ApiFuture;
+import com.google.api.core.ApiFutures;
+import com.google.cloud.firestore.CollectionReference;
 import com.google.cloud.firestore.DocumentReference;
 import com.google.cloud.firestore.DocumentSnapshot;
 import com.google.cloud.firestore.Firestore;
+import com.google.cloud.firestore.Transaction;
 import com.google.cloud.firestore.WriteResult;
 import net.shamansoft.cookbook.entitlement.UserTier;
 import net.shamansoft.cookbook.repository.firestore.model.UserProfile;
@@ -21,9 +24,13 @@ import java.util.concurrent.ExecutionException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -280,5 +287,96 @@ class FirestoreUserProfileRepositoryTest {
 
         // Then
         assertThat(result.get()).isFalse();
+    }
+
+    @Test
+    @DisplayName("updateOrCreate should patch only given fields of an existing profile and return stored state")
+    void testUpdateOrCreateExistingProfilePatchesOnlyGivenFields() throws Exception {
+        // Given
+        DocumentReference docRef = mockUserDocument();
+        Transaction transaction = mock(Transaction.class);
+        DocumentSnapshot txSnapshot = mock(DocumentSnapshot.class);
+        DocumentSnapshot storedSnapshot = mock(DocumentSnapshot.class);
+        UserProfile storedProfile = UserProfile.builder()
+                .uid(testUserId)
+                .userId(testUserId)
+                .email("test@example.com")
+                .displayName("New Name")
+                .tier(UserTier.PRO)
+                .credits(42)
+                .build();
+
+        when(transaction.get(docRef)).thenReturn(ApiFutures.immediateFuture(txSnapshot));
+        when(txSnapshot.exists()).thenReturn(true);
+        when(docRef.get()).thenReturn(ApiFutures.immediateFuture(storedSnapshot));
+        when(transformer.documentToUserProfile(storedSnapshot)).thenReturn(storedProfile);
+        runTransactionsWith(transaction);
+
+        Map<String, Object> updates = Map.of("displayName", "New Name");
+
+        // When
+        UserProfile result = repository.updateOrCreate(testUserId, updates, testProfile).get();
+
+        // Then
+        assertThat(result).isEqualTo(storedProfile);
+        verify(transaction).update(docRef, updates);
+        verify(transaction, never()).create(any(DocumentReference.class), anyMap());
+        verify(docRef, never()).set(anyMap());
+    }
+
+    @Test
+    @DisplayName("updateOrCreate should create the initial profile when none exists")
+    void testUpdateOrCreateMissingProfileCreatesInitialProfile() throws Exception {
+        // Given
+        DocumentReference docRef = mockUserDocument();
+        Transaction transaction = mock(Transaction.class);
+        DocumentSnapshot txSnapshot = mock(DocumentSnapshot.class);
+
+        when(transaction.get(docRef)).thenReturn(ApiFutures.immediateFuture(txSnapshot));
+        when(txSnapshot.exists()).thenReturn(false);
+        runTransactionsWith(transaction);
+
+        // When
+        UserProfile result = repository.updateOrCreate(testUserId, Map.of("displayName", "Ignored"), testProfile).get();
+
+        // Then - create() (not set()) so a concurrently created document is never overwritten
+        assertThat(result).isEqualTo(testProfile);
+        verify(transaction).create(docRef, testProfile.toMap());
+        verify(transaction, never()).update(any(DocumentReference.class), anyMap());
+        verify(docRef, never()).set(anyMap());
+    }
+
+    @Test
+    @DisplayName("updateOrCreate should fail when the transaction fails")
+    void testUpdateOrCreateTransactionFailure() {
+        // Given
+        DocumentReference docRef = mockUserDocument();
+        doAnswer(inv -> ApiFutures.immediateFailedFuture(new RuntimeException("Transaction aborted")))
+                .when(firestore).runTransaction(any());
+
+        // When / Then
+        assertThatThrownBy(() -> repository.updateOrCreate(testUserId, Map.of("displayName", "X"), testProfile).get())
+                .isInstanceOf(ExecutionException.class)
+                .hasRootCauseMessage("Transaction aborted");
+        verify(docRef, never()).set(anyMap());
+    }
+
+    private DocumentReference mockUserDocument() {
+        CollectionReference users = mock(CollectionReference.class);
+        DocumentReference docRef = mock(DocumentReference.class);
+        when(firestore.collection("users")).thenReturn(users);
+        when(users.document(testUserId)).thenReturn(docRef);
+        return docRef;
+    }
+
+    private void runTransactionsWith(Transaction transaction) {
+        doAnswer(inv -> {
+            Transaction.Function<?> fn = inv.getArgument(0);
+            try {
+                return ApiFutures.immediateFuture(fn.updateCallback(transaction));
+            } catch (Exception e) {
+                return ApiFutures.immediateFailedFuture(e);
+            }
+        }).when(firestore).runTransaction(any());
     }
 }

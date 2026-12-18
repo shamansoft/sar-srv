@@ -32,7 +32,7 @@ public class FirestoreEntitlementRepository implements EntitlementRepository {
 
     private static final String QUOTA_COLLECTION = "quota_windows";
     private static final String USERS_COLLECTION = "users";
-    private static final DateTimeFormatter WINDOW_KEY_FORMAT =
+    static final DateTimeFormatter WINDOW_KEY_FORMAT =
             DateTimeFormatter.ofPattern("yyyyMMdd").withZone(ZoneOffset.UTC);
     private final Firestore firestore;
     private final EntitlementPlanConfig planConfig;
@@ -53,10 +53,9 @@ public class FirestoreEntitlementRepository implements EntitlementRepository {
     public CompletableFuture<QuotaWindow> checkAndIncrement(
             String userId, Operation operation, Instant windowStart, int limit) {
         String windowKey = WINDOW_KEY_FORMAT.format(windowStart);
-        String docId = userId + "::" + operation.name() + "::" + windowKey;
         Instant resetAt = windowStart.plus(Duration.ofDays(1));
         Instant expireAt = resetAt.plus(Duration.ofDays(2));
-        DocumentReference docRef = firestore.collection(QUOTA_COLLECTION).document(docId);
+        DocumentReference docRef = quotaWindow(firestore, userId, operation, windowKey);
 
         return CompletableFuture.supplyAsync(() -> {
             try {
@@ -104,6 +103,10 @@ public class FirestoreEntitlementRepository implements EntitlementRepository {
         }, executor).orTimeout(planConfig.timeouts().incrementMs(), TimeUnit.MILLISECONDS);
     }
 
+    static DocumentReference quotaWindow(Firestore firestore, String userId, Operation operation, String windowKey) {
+        return firestore.collection(QUOTA_COLLECTION).document(userId + "::" + operation.name() + "::" + windowKey);
+    }
+
     /**
      * Atomically deducts one credit from users/{userId}.
      *
@@ -141,30 +144,5 @@ public class FirestoreEntitlementRepository implements EntitlementRepository {
                     log.warn("deductCredit timeout or error for userId={}: {}", userId, ex.getMessage());
                     return OptionalInt.empty();
                 });
-    }
-
-    /**
-     * Updates tier and credits on the users/{userId} document.
-     */
-    @Override
-    public CompletableFuture<Void> updateTierAndCredits(String userId, UserTier tier, int credits) {
-        DocumentReference docRef = firestore.collection(USERS_COLLECTION).document(userId);
-        Map<String, Object> updates = new HashMap<>();
-        updates.put("tier", tier.name());
-        updates.put("credits", credits);
-
-        return CompletableFuture.runAsync(() -> {
-            try {
-                docRef.update(updates).get();
-                log.debug("Updated tier and credits for userId={}: tier={}, credits={}", userId, tier, credits);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new RuntimeException("updateTierAndCredits interrupted for userId=" + userId, e);
-            } catch (ExecutionException e) {
-                log.error("updateTierAndCredits Firestore error for userId={}: {}", userId, e.getMessage(), e);
-                Throwable cause = e.getCause() != null ? e.getCause() : e;
-                throw new RuntimeException("updateTierAndCredits failed for userId=" + userId, cause);
-            }
-        }, executor);
     }
 }

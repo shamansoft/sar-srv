@@ -11,6 +11,7 @@ import java.time.Instant;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -56,18 +57,19 @@ class RecipeServiceTest {
         when(transformer.transform(anyString(), anyString())).thenReturn(Transformer.Response.recipe(recipe));
 
         // validation service serializes object to YAML
-        when(validationService.toYaml(recipe)).thenReturn("title: x\ningredients: []\n");
+        when(validationService.toYaml(any(Recipe.class))).thenReturn("title: x\ningredients: []\n");
 
-        when(driveService.generateFileName(anyString())).thenReturn("file.yaml");
+        when(driveService.resolveFileName(any(), any(), anyString(), any())).thenReturn("file.yaml");
         DriveService.UploadResult uploadResult = new DriveService.UploadResult("id1", "https://drive/file");
-        when(driveService.uploadRecipeYaml(anyString(), anyString(), anyString(), anyString())).thenReturn(uploadResult);
+        when(driveService.uploadRecipeYaml(anyString(), anyString(), anyString(), anyString(), any())).thenReturn(uploadResult);
 
         // Build service (AdaptiveCleaningTransformerService now owns cleaning; no HtmlCleaner in RecipeService)
         Compressor compressor = mock(Compressor.class);
         GeminiRestTransformer geminiRestTransformer = mock(GeminiRestTransformer.class);
         RecipeService svc = new RecipeService(contentHashService, storageProviderResolver, storageService, recipeStoreService,
                 recipeParser, recipeMapper, htmlExtractor, compressor, transformer, validationService, geminiRestTransformer,
-                new RecipePostProcessor("1.0.0", java.time.Clock.systemUTC(), new RecipeAdjustmentService()));
+                new RecipePostProcessor("1.0.0", java.time.Clock.systemUTC(), new RecipeAdjustmentService()),
+                java.time.Clock.systemUTC());
 
         // Act
         var resp = svc.createRecipe("user1", "http://u", "rawHtml", null, "My Title");
@@ -101,7 +103,8 @@ class RecipeServiceTest {
         GeminiRestTransformer geminiRestTransformer = mock(GeminiRestTransformer.class);
         RecipeService svc = new RecipeService(contentHashService, storageProviderResolver, storageService, recipeStoreService,
                 recipeParser, recipeMapper, htmlExtractor, compressor, transformer, validationService, geminiRestTransformer,
-                new RecipePostProcessor("1.0.0", java.time.Clock.systemUTC(), new RecipeAdjustmentService()));
+                new RecipePostProcessor("1.0.0", java.time.Clock.systemUTC(), new RecipeAdjustmentService()),
+                java.time.Clock.systemUTC());
 
         try {
             svc.createRecipe("user1", "http://u", "rawHtml", null, "title");

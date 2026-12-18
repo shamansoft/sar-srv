@@ -3,6 +3,7 @@ package net.shamansoft.cookbook.repository;
 import com.google.cloud.Timestamp;
 import com.google.cloud.firestore.Firestore;
 import com.google.cloud.firestore.FirestoreOptions;
+import net.shamansoft.cookbook.entitlement.UserTier;
 import net.shamansoft.cookbook.repository.firestore.model.StorageEntity;
 import net.shamansoft.cookbook.repository.firestore.model.UserProfile;
 import org.junit.jupiter.api.BeforeEach;
@@ -346,5 +347,109 @@ class FirestoreUserProfileRepositoryIntegrationTest {
                     assertThat(retrieved.createdAt()).isNotNull();
                     assertThat(retrieved.updatedAt()).isNotNull();
                 });
+    }
+
+    @Test
+    @DisplayName("updateOrCreate should patch an existing profile without erasing server-owned fields")
+    void updateOrCreateShouldPreserveServerOwnedFields() {
+        // Given - legacy profile with tier, credits, storage and OAuth tokens
+        Timestamp createdAt = Timestamp.ofTimeSecondsAndNanos(1_700_000_000L, 0);
+        repository.save(UserProfile.builder()
+                .userId("patch-user")
+                .email("old@example.com")
+                .displayName("Old Name")
+                .createdAt(createdAt)
+                .updatedAt(createdAt)
+                .googleOAuthToken("encrypted-access")
+                .googleRefreshToken("encrypted-refresh")
+                .storage(StorageEntity.builder()
+                        .type("googleDrive")
+                        .connected(true)
+                        .folderId("folder-1")
+                        .folderName("Recipes")
+                        .build())
+                .tier(UserTier.PRO)
+                .credits(42)
+                .build()).join();
+
+        UserProfile initialProfile = UserProfile.builder()
+                .userId("patch-user")
+                .email("token@example.com")
+                .createdAt(Timestamp.now())
+                .updatedAt(Timestamp.now())
+                .build();
+        Map<String, Object> updates = new HashMap<>();
+        updates.put("displayName", "New Name");
+        updates.put("updatedAt", Timestamp.now());
+
+        // When
+        UserProfile result = repository.updateOrCreate("patch-user", updates, initialProfile).join();
+
+        // Then - returned and stored state both keep everything the patch did not name
+        for (UserProfile profile : new UserProfile[]{result, repository.findByUserId("patch-user").join().orElseThrow()}) {
+            assertThat(profile.displayName()).isEqualTo("New Name");
+            assertThat(profile.email()).isEqualTo("old@example.com");
+            assertThat(profile.createdAt()).isEqualTo(createdAt);
+            assertThat(profile.tier()).isEqualTo(UserTier.PRO);
+            assertThat(profile.credits()).isEqualTo(42);
+            assertThat(profile.googleOAuthToken()).isEqualTo("encrypted-access");
+            assertThat(profile.storage()).isNotNull();
+            assertThat(profile.storage().folderId()).isEqualTo("folder-1");
+            assertThat(profile.storage().connected()).isTrue();
+        }
+    }
+
+    @Test
+    @DisplayName("updateOrCreate should create the profile when missing and patch it afterwards")
+    void updateOrCreateShouldCreateMissingProfileOnce() {
+        // Given
+        UserProfile initialProfile = UserProfile.builder()
+                .userId("new-user")
+                .email("new@example.com")
+                .displayName("First")
+                .createdAt(Timestamp.now())
+                .updatedAt(Timestamp.now())
+                .build();
+
+        // When - first call creates, second call only patches
+        repository.updateOrCreate("new-user", Map.of("displayName", "First"), initialProfile).join();
+        UserProfile created = repository.findByUserId("new-user").join().orElseThrow();
+        repository.updateOrCreate("new-user", Map.of("displayName", "Second"), UserProfile.builder()
+                .userId("new-user")
+                .email("other@example.com")
+                .createdAt(Timestamp.now())
+                .build()).join();
+
+        // Then
+        UserProfile stored = repository.findByUserId("new-user").join().orElseThrow();
+        assertThat(stored.displayName()).isEqualTo("Second");
+        assertThat(stored.email()).isEqualTo("new@example.com");
+        assertThat(stored.createdAt()).isEqualTo(created.createdAt());
+    }
+
+    @Test
+    @DisplayName("Concurrent first-profile writes should all succeed and keep a single profile")
+    void updateOrCreateShouldHandleConcurrentFirstProfileWrites() {
+        // Given
+        String userId = "race-user";
+
+        // When - several first-profile requests race on a missing document
+        CompletableFuture<?>[] writes = new CompletableFuture<?>[3];
+        for (int i = 0; i < writes.length; i++) {
+            String name = "Racer " + i;
+            writes[i] = repository.updateOrCreate(userId, Map.of("displayName", name), UserProfile.builder()
+                    .userId(userId)
+                    .email("race@example.com")
+                    .displayName(name)
+                    .createdAt(Timestamp.now())
+                    .updatedAt(Timestamp.now())
+                    .build());
+        }
+
+        // Then - no write fails with ALREADY_EXISTS and the document exists exactly once
+        assertThatCode(() -> CompletableFuture.allOf(writes).join()).doesNotThrowAnyException();
+        UserProfile stored = repository.findByUserId(userId).join().orElseThrow();
+        assertThat(stored.displayName()).startsWith("Racer ");
+        assertThat(stored.email()).isEqualTo("race@example.com");
     }
 }

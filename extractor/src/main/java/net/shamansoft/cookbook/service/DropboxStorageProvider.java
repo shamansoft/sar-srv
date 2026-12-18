@@ -10,8 +10,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.util.UriUtils;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * {@link StorageProvider} backed by Dropbox (App-folder access). Paths are relative to the
@@ -22,6 +25,9 @@ import java.util.Optional;
 public class DropboxStorageProvider implements StorageProvider {
 
     private static final String DROPBOX_HOME = "https://www.dropbox.com/home";
+    private static final String YAML = ".yaml";
+    private static final String PAGE_SUFFIX = "--";
+    private static final int LIST_LIMIT = 2000;
 
     private final DropboxClient dropboxClient;
     private final Transliterator transliterator;
@@ -40,13 +46,48 @@ public class DropboxStorageProvider implements StorageProvider {
         return StorageType.DROPBOX;
     }
 
-    @Override
     public String generateFileName(String title) {
         String lowerAscii = transliterator.toAsciiKebab(title);
         String base = lowerAscii == null || lowerAscii.isEmpty()
                 ? "recipe-" + System.currentTimeMillis()
                 : lowerAscii;
-        return base + ".yaml";
+        return base + YAML;
+    }
+
+    /**
+     * Overwrites the page's own file if it exists, otherwise an existing file with the title-only name
+     * saved before page suffixes (so existing users' files keep their names), otherwise names a new file
+     * with {@link #generateFileName(String, SourceTag)}. A lookup that fails for another reason than "not
+     * found" fails the save: picking a different file while the existing one is unknown would create a duplicate.
+     */
+    @Override
+    public String resolveFileName(String accessToken, String folderId, String title, SourceTag source) {
+        String paged = generateFileName(title, source);
+        String titleOnly = generateFileName(title);
+        if (exists(accessToken, joinPath(folderId, paged))) {
+            return paged;
+        }
+        return exists(accessToken, joinPath(folderId, titleOnly)) ? titleOnly : paged;
+    }
+
+    private boolean exists(String accessToken, String path) {
+        try {
+            dropboxClient.getMetadata(path, accessToken);
+            return true;
+        } catch (ClientException notFound) {
+            return false;
+        }
+    }
+
+    /**
+     * Title-based name plus the short page key, so a page's files can be found by name:
+     * {@code <title>--<key10>.yaml}, and {@code <title>--<key10>-<n>.yaml} for output n &gt; 1.
+     */
+    String generateFileName(String title, SourceTag source) {
+        String titleName = generateFileName(title);
+        String base = titleName.substring(0, titleName.length() - YAML.length());
+        String output = source.output() > 1 ? "-" + source.output() : "";
+        return base + PAGE_SUFFIX + PageKey.shortForm(source.pageKey()) + output + YAML;
     }
 
     @Override
@@ -61,7 +102,8 @@ public class DropboxStorageProvider implements StorageProvider {
     }
 
     @Override
-    public DriveService.UploadResult uploadRecipeYaml(String accessToken, String folderId, String fileName, String content) {
+    public DriveService.UploadResult uploadRecipeYaml(String accessToken, String folderId, String fileName,
+                                                      String content, SourceTag source) {
         String path = joinPath(folderId, fileName);
         DropboxClient.FileEntry entry =
                 dropboxClient.upload(path, content.getBytes(StandardCharsets.UTF_8), accessToken);
@@ -92,6 +134,31 @@ public class DropboxStorageProvider implements StorageProvider {
 
         String nextPageToken = result.hasMore() ? result.cursor() : null;
         return new GoogleDrive.DriveFileListResult(files, nextPageToken);
+    }
+
+    /**
+     * Lists the folder (following the cursor) and keeps the files whose name carries this page's short key.
+     * Uses list_folder rather than search, which is not immediately consistent after a write.
+     */
+    @Override
+    public List<SourceFile> findRecipeFilesByPage(String accessToken, String folderId, String pageKey) {
+        PageKey.requireValid(pageKey);
+        Pattern name = Pattern.compile(".*" + PAGE_SUFFIX + Pattern.quote(PageKey.shortForm(pageKey))
+                + "(?:-(\\d+))?" + Pattern.quote(YAML));
+        List<SourceFile> found = new ArrayList<>();
+        DropboxClient.ListResult page = dropboxClient.listFolder(rootPath(folderId), LIST_LIMIT, accessToken);
+        while (true) {
+            for (DropboxClient.FileEntry file : page.files()) {
+                Matcher m = file.name() == null ? null : name.matcher(file.name());
+                if (m != null && m.matches()) {
+                    found.add(new SourceFile(file.id(), file.name(), m.group(1) == null ? 1 : Integer.parseInt(m.group(1))));
+                }
+            }
+            if (!page.hasMore()) {
+                return found;
+            }
+            page = dropboxClient.listFolderContinue(page.cursor(), accessToken);
+        }
     }
 
     @Override

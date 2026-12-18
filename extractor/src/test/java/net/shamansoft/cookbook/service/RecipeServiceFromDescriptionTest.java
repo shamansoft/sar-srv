@@ -81,7 +81,8 @@ class RecipeServiceFromDescriptionTest {
         recipeService = new RecipeService(contentHashService, storageProviderResolver, storageService,
                 recipeStoreService, recipeParser, recipeMapper, htmlExtractor,
                 compressor, transformer, validationService, geminiRestTransformer,
-                new RecipePostProcessor("1.0.0", java.time.Clock.systemUTC(), new RecipeAdjustmentService()));
+                new RecipePostProcessor("1.0.0", java.time.Clock.systemUTC(), new RecipeAdjustmentService()),
+                java.time.Clock.systemUTC());
         mockStorageInfo = StorageInfo.builder()
                 .type(StorageType.GOOGLE_DRIVE)
                 .connected(true)
@@ -102,8 +103,8 @@ class RecipeServiceFromDescriptionTest {
         when(geminiRestTransformer.transformDescription(DESCRIPTION))
                 .thenReturn(Transformer.Response.recipe(recipe));
         when(validationService.toYaml(any(Recipe.class))).thenReturn(YAML);
-        when(driveService.generateFileName(TITLE)).thenReturn(FILE_NAME);
-        when(driveService.uploadRecipeYaml(ACCESS_TOKEN, FOLDER_ID, FILE_NAME, YAML))
+        when(driveService.resolveFileName(any(), any(), eq(TITLE), any())).thenReturn(FILE_NAME);
+        when(driveService.uploadRecipeYaml(eq(ACCESS_TOKEN), eq(FOLDER_ID), eq(FILE_NAME), eq(YAML), any()))
                 .thenReturn(new DriveService.UploadResult(FILE_ID, FILE_URL));
 
         // When
@@ -118,7 +119,8 @@ class RecipeServiceFromDescriptionTest {
         assertThat(response.recipes()).hasSize(1);
 
         verify(geminiRestTransformer).transformDescription(DESCRIPTION);
-        verify(driveService).uploadRecipeYaml(ACCESS_TOKEN, FOLDER_ID, FILE_NAME, YAML);
+        verify(driveService).uploadRecipeYaml(eq(ACCESS_TOKEN), eq(FOLDER_ID), eq(FILE_NAME), eq(YAML),
+                eq(new StorageProvider.SourceTag(PageKey.forContent(DESCRIPTION), 1)));
     }
 
     @Test
@@ -130,8 +132,8 @@ class RecipeServiceFromDescriptionTest {
         when(geminiRestTransformer.transformDescription(DESCRIPTION))
                 .thenReturn(Transformer.Response.recipe(recipe));
         when(validationService.toYaml(any(Recipe.class))).thenReturn(YAML);
-        when(driveService.generateFileName("AI Generated Title")).thenReturn(FILE_NAME);
-        when(driveService.uploadRecipeYaml(ACCESS_TOKEN, FOLDER_ID, FILE_NAME, YAML))
+        when(driveService.resolveFileName(any(), any(), eq("AI Generated Title"), any())).thenReturn(FILE_NAME);
+        when(driveService.uploadRecipeYaml(eq(ACCESS_TOKEN), eq(FOLDER_ID), eq(FILE_NAME), eq(YAML), any()))
                 .thenReturn(new DriveService.UploadResult(FILE_ID, FILE_URL));
 
         // When
@@ -151,8 +153,8 @@ class RecipeServiceFromDescriptionTest {
         when(geminiRestTransformer.transformDescription(DESCRIPTION))
                 .thenReturn(Transformer.Response.recipe(recipe));
         when(validationService.toYaml(any(Recipe.class))).thenReturn(YAML);
-        when(driveService.generateFileName(TITLE)).thenReturn(FILE_NAME);
-        when(driveService.uploadRecipeYaml(ACCESS_TOKEN, FOLDER_ID, FILE_NAME, YAML))
+        when(driveService.resolveFileName(any(), any(), eq(TITLE), any())).thenReturn(FILE_NAME);
+        when(driveService.uploadRecipeYaml(eq(ACCESS_TOKEN), eq(FOLDER_ID), eq(FILE_NAME), eq(YAML), any()))
                 .thenReturn(new DriveService.UploadResult(FILE_ID, FILE_URL));
 
         // When
@@ -192,8 +194,8 @@ class RecipeServiceFromDescriptionTest {
         when(geminiRestTransformer.transformDescription(DESCRIPTION))
                 .thenReturn(Transformer.Response.recipe(recipe));
         when(validationService.toYaml(any(Recipe.class))).thenReturn(YAML);
-        when(driveService.generateFileName(TITLE)).thenReturn(FILE_NAME);
-        when(driveService.uploadRecipeYaml(any(), any(), any(), any()))
+        when(driveService.resolveFileName(any(), any(), eq(TITLE), any())).thenReturn(FILE_NAME);
+        when(driveService.uploadRecipeYaml(any(), any(), any(), any(), any()))
                 .thenReturn(new DriveService.UploadResult(FILE_ID, FILE_URL));
 
         // When
@@ -221,7 +223,7 @@ class RecipeServiceFromDescriptionTest {
                 .isInstanceOf(RuntimeException.class)
                 .hasMessageContaining("Gemini API error");
 
-        verify(driveService, never()).uploadRecipeYaml(any(), any(), any(), any());
+        verify(driveService, never()).uploadRecipeYaml(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -233,8 +235,8 @@ class RecipeServiceFromDescriptionTest {
         when(geminiRestTransformer.transformDescription(DESCRIPTION))
                 .thenReturn(Transformer.Response.recipe(recipe));
         when(validationService.toYaml(any(Recipe.class))).thenReturn(YAML);
-        when(driveService.generateFileName(TITLE)).thenReturn(FILE_NAME);
-        when(driveService.uploadRecipeYaml(eq(ACCESS_TOKEN), eq(FOLDER_ID), eq(FILE_NAME), eq(YAML)))
+        when(driveService.resolveFileName(any(), any(), eq(TITLE), any())).thenReturn(FILE_NAME);
+        when(driveService.uploadRecipeYaml(eq(ACCESS_TOKEN), eq(FOLDER_ID), eq(FILE_NAME), eq(YAML), any()))
                 .thenThrow(new RuntimeException("Drive upload failed"));
 
         // When/Then
@@ -254,8 +256,8 @@ class RecipeServiceFromDescriptionTest {
         when(geminiRestTransformer.transformDescription(DESCRIPTION))
                 .thenReturn(Transformer.Response.recipe(recipe));
         when(validationService.toYaml(any(Recipe.class))).thenReturn(YAML);
-        when(driveService.generateFileName(TITLE)).thenReturn(FILE_NAME);
-        when(driveService.uploadRecipeYaml(any(), any(), any(), any()))
+        when(driveService.resolveFileName(any(), any(), eq(TITLE), any())).thenReturn(FILE_NAME);
+        when(driveService.uploadRecipeYaml(any(), any(), any(), any(), any()))
                 .thenReturn(new DriveService.UploadResult(FILE_ID, FILE_URL));
 
         recipeService.createRecipeFromDescription(USER_ID, compressedDescription, TITLE, URL, Compression.BASE64_GZIP);
@@ -273,8 +275,8 @@ class RecipeServiceFromDescriptionTest {
         when(geminiRestTransformer.transformDescription(rawDescription))
                 .thenReturn(Transformer.Response.recipe(recipe));
         when(validationService.toYaml(any(Recipe.class))).thenReturn(YAML);
-        when(driveService.generateFileName(TITLE)).thenReturn(FILE_NAME);
-        when(driveService.uploadRecipeYaml(any(), any(), any(), any()))
+        when(driveService.resolveFileName(any(), any(), eq(TITLE), any())).thenReturn(FILE_NAME);
+        when(driveService.uploadRecipeYaml(any(), any(), any(), any(), any()))
                 .thenReturn(new DriveService.UploadResult(FILE_ID, FILE_URL));
 
         recipeService.createRecipeFromDescription(USER_ID, rawDescription, TITLE, URL, null);

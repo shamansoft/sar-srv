@@ -1,7 +1,9 @@
 package net.shamansoft.cookbook.service;
 
 import com.google.cloud.Timestamp;
+import net.shamansoft.cookbook.entitlement.UserTier;
 import net.shamansoft.cookbook.repository.UserProfileRepository;
+import net.shamansoft.cookbook.repository.firestore.model.StorageEntity;
 import net.shamansoft.cookbook.repository.firestore.model.UserProfile;
 import net.shamansoft.cookbook.security.TokenEncryptionService;
 import org.junit.jupiter.api.BeforeEach;
@@ -9,6 +11,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.core.ParameterizedTypeReference;
@@ -19,6 +22,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -55,6 +59,8 @@ class UserProfileServiceTest {
     private RestClient.RequestHeadersSpec requestHeadersSpec;
     @Mock
     private RestClient.ResponseSpec responseSpec;
+    @Captor
+    private ArgumentCaptor<Map<String, Object>> updatesCaptor;
     private UserProfileService userProfileService;
 
     @BeforeEach
@@ -102,15 +108,17 @@ class UserProfileServiceTest {
                 .thenReturn(CompletableFuture.completedFuture(Optional.empty()));
         when(tokenEncryptionService.encrypt(ACCESS_TOKEN)).thenReturn(ENCRYPTED_ACCESS_TOKEN);
         when(tokenEncryptionService.encrypt(REFRESH_TOKEN)).thenReturn(ENCRYPTED_REFRESH_TOKEN);
-        when(userProfileRepository.save(any(UserProfile.class)))
-                .thenAnswer(invocation -> CompletableFuture.completedFuture(invocation.getArgument(0)));
+        when(userProfileRepository.updateOrCreate(eq(USER_ID), any(), any(UserProfile.class)))
+                .thenAnswer(invocation -> CompletableFuture.completedFuture(invocation.getArgument(2)));
 
         // When
         userProfileService.storeOAuthTokens(USER_ID, ACCESS_TOKEN, REFRESH_TOKEN, EXPIRES_IN);
 
         // Then
         ArgumentCaptor<UserProfile> profileCaptor = ArgumentCaptor.forClass(UserProfile.class);
-        verify(userProfileRepository).save(profileCaptor.capture());
+        verify(userProfileRepository).updateOrCreate(eq(USER_ID), updatesCaptor.capture(), profileCaptor.capture());
+        assertThat(updatesCaptor.getValue())
+                .containsOnlyKeys("googleOAuthToken", "googleRefreshToken", "tokenExpiresAt", "updatedAt");
 
         UserProfile savedProfile = profileCaptor.getValue();
         assertThat(savedProfile.userId()).isEqualTo(USER_ID);
@@ -397,38 +405,7 @@ class UserProfileServiceTest {
     @DisplayName("Should update existing user profile with display name")
     void shouldUpdateExistingProfileWithDisplayName() {
         // Given
-        UserProfile existingProfile = UserProfile.builder()
-                .userId(USER_ID)
-                .email(USER_EMAIL)
-                .createdAt(Timestamp.now())
-                .updatedAt(Timestamp.now())
-                .build();
-
-        when(userProfileRepository.findByUserId(USER_ID))
-                .thenReturn(CompletableFuture.completedFuture(Optional.of(existingProfile)));
-        when(userProfileRepository.save(any(UserProfile.class)))
-                .thenAnswer(invocation -> CompletableFuture.completedFuture(invocation.getArgument(0)));
-
-        // When
-        UserProfile result = userProfileService.updateProfile(USER_ID, USER_EMAIL, "John Doe", null);
-
-        // Then
-        assertThat(result.displayName()).isEqualTo("John Doe");
-        assertThat(result.email()).isEqualTo(USER_EMAIL);
-        assertThat(result.userId()).isEqualTo(USER_ID);
-
-        ArgumentCaptor<UserProfile> profileCaptor = ArgumentCaptor.forClass(UserProfile.class);
-        verify(userProfileRepository).save(profileCaptor.capture());
-
-        UserProfile savedProfile = profileCaptor.getValue();
-        assertThat(savedProfile.displayName()).isEqualTo("John Doe");
-    }
-
-    @Test
-    @DisplayName("Should update existing user profile with email")
-    void shouldUpdateExistingProfileWithEmail() {
-        // Given
-        UserProfile existingProfile = UserProfile.builder()
+        UserProfile storedProfile = UserProfile.builder()
                 .userId(USER_ID)
                 .email(USER_EMAIL)
                 .displayName("John Doe")
@@ -436,10 +413,36 @@ class UserProfileServiceTest {
                 .updatedAt(Timestamp.now())
                 .build();
 
-        when(userProfileRepository.findByUserId(USER_ID))
-                .thenReturn(CompletableFuture.completedFuture(Optional.of(existingProfile)));
-        when(userProfileRepository.save(any(UserProfile.class)))
-                .thenAnswer(invocation -> CompletableFuture.completedFuture(invocation.getArgument(0)));
+        when(userProfileRepository.updateOrCreate(eq(USER_ID), any(), any(UserProfile.class)))
+                .thenReturn(CompletableFuture.completedFuture(storedProfile));
+
+        // When
+        UserProfile result = userProfileService.updateProfile(USER_ID, USER_EMAIL, "John Doe", null);
+
+        // Then
+        assertThat(result).isEqualTo(storedProfile);
+
+        verify(userProfileRepository).updateOrCreate(eq(USER_ID), updatesCaptor.capture(), any(UserProfile.class));
+        assertThat(updatesCaptor.getValue())
+                .containsOnlyKeys("displayName", "updatedAt")
+                .containsEntry("displayName", "John Doe");
+        verify(userProfileRepository, never()).save(any(UserProfile.class));
+    }
+
+    @Test
+    @DisplayName("Should update existing user profile with email")
+    void shouldUpdateExistingProfileWithEmail() {
+        // Given
+        UserProfile storedProfile = UserProfile.builder()
+                .userId(USER_ID)
+                .email("newemail@example.com")
+                .displayName("John Doe")
+                .createdAt(Timestamp.now())
+                .updatedAt(Timestamp.now())
+                .build();
+
+        when(userProfileRepository.updateOrCreate(eq(USER_ID), any(), any(UserProfile.class)))
+                .thenReturn(CompletableFuture.completedFuture(storedProfile));
 
         // When
         UserProfile result = userProfileService.updateProfile(USER_ID, USER_EMAIL, null, "newemail@example.com");
@@ -448,21 +451,18 @@ class UserProfileServiceTest {
         assertThat(result.email()).isEqualTo("newemail@example.com");
         assertThat(result.displayName()).isEqualTo("John Doe");
 
-        ArgumentCaptor<UserProfile> profileCaptor = ArgumentCaptor.forClass(UserProfile.class);
-        verify(userProfileRepository).save(profileCaptor.capture());
-
-        UserProfile savedProfile = profileCaptor.getValue();
-        assertThat(savedProfile.email()).isEqualTo("newemail@example.com");
+        verify(userProfileRepository).updateOrCreate(eq(USER_ID), updatesCaptor.capture(), any(UserProfile.class));
+        assertThat(updatesCaptor.getValue())
+                .containsOnlyKeys("email", "updatedAt")
+                .containsEntry("email", "newemail@example.com");
     }
 
     @Test
     @DisplayName("Should create new profile when updating non-existent user")
     void shouldCreateNewProfileWhenUpdatingNonExistentUser() {
         // Given
-        when(userProfileRepository.findByUserId(USER_ID))
-                .thenReturn(CompletableFuture.completedFuture(Optional.empty()));
-        when(userProfileRepository.save(any(UserProfile.class)))
-                .thenAnswer(invocation -> CompletableFuture.completedFuture(invocation.getArgument(0)));
+        when(userProfileRepository.updateOrCreate(eq(USER_ID), any(), any(UserProfile.class)))
+                .thenAnswer(invocation -> CompletableFuture.completedFuture(invocation.getArgument(2)));
 
         // When
         UserProfile result = userProfileService.updateProfile(USER_ID, USER_EMAIL, "New User", null);
@@ -475,45 +475,102 @@ class UserProfileServiceTest {
         assertThat(result.updatedAt()).isNotNull();
 
         ArgumentCaptor<UserProfile> profileCaptor = ArgumentCaptor.forClass(UserProfile.class);
-        verify(userProfileRepository).save(profileCaptor.capture());
+        verify(userProfileRepository).updateOrCreate(eq(USER_ID), any(), profileCaptor.capture());
 
-        UserProfile savedProfile = profileCaptor.getValue();
-        assertThat(savedProfile.displayName()).isEqualTo("New User");
+        // First-profile shape is unchanged: no tier, zero credits, no storage or tokens
+        UserProfile initialProfile = profileCaptor.getValue();
+        assertThat(initialProfile.tier()).isNull();
+        assertThat(initialProfile.credits()).isZero();
+        assertThat(initialProfile.storage()).isNull();
+        assertThat(initialProfile.googleOAuthToken()).isNull();
+        verify(userProfileRepository, never()).save(any(UserProfile.class));
     }
 
     @Test
-    @DisplayName("Should preserve OAuth tokens when updating profile")
-    void shouldPreserveOAuthTokensWhenUpdating() {
+    @DisplayName("Should prefer requested email over token email when creating profile")
+    void shouldUseRequestedEmailWhenCreatingProfile() {
         // Given
-        Timestamp expiresAt = Timestamp.now();
-        UserProfile existingProfile = UserProfile.builder()
+        when(userProfileRepository.updateOrCreate(eq(USER_ID), any(), any(UserProfile.class)))
+                .thenAnswer(invocation -> CompletableFuture.completedFuture(invocation.getArgument(2)));
+
+        // When
+        UserProfile result = userProfileService.updateProfile(USER_ID, USER_EMAIL, null, "other@example.com");
+
+        // Then
+        assertThat(result.email()).isEqualTo("other@example.com");
+    }
+
+    @Test
+    @DisplayName("Should write only client-editable fields and preserve server-owned fields")
+    void shouldPreserveServerOwnedFieldsWhenUpdating() {
+        // Given - a legacy PRO profile with credits, connected storage and OAuth tokens
+        StorageEntity storage = StorageEntity.builder()
+                .type("googleDrive")
+                .connected(true)
+                .folderId("folder-1")
+                .build();
+        UserProfile storedProfile = UserProfile.builder()
                 .userId(USER_ID)
-                .email(USER_EMAIL)
+                .email("jane@example.com")
+                .displayName("Jane")
                 .googleOAuthToken(ENCRYPTED_ACCESS_TOKEN)
                 .googleRefreshToken(ENCRYPTED_REFRESH_TOKEN)
-                .tokenExpiresAt(expiresAt)
+                .storage(storage)
+                .tier(UserTier.PRO)
+                .credits(42)
                 .createdAt(Timestamp.now())
                 .updatedAt(Timestamp.now())
                 .build();
 
-        when(userProfileRepository.findByUserId(USER_ID))
-                .thenReturn(CompletableFuture.completedFuture(Optional.of(existingProfile)));
-        when(userProfileRepository.save(any(UserProfile.class)))
-                .thenAnswer(invocation -> CompletableFuture.completedFuture(invocation.getArgument(0)));
+        when(userProfileRepository.updateOrCreate(eq(USER_ID), any(), any(UserProfile.class)))
+                .thenReturn(CompletableFuture.completedFuture(storedProfile));
 
         // When
-        UserProfile result = userProfileService.updateProfile(USER_ID, USER_EMAIL, "Updated Name", null);
+        UserProfile result = userProfileService.updateProfile(USER_ID, USER_EMAIL, "Jane", "jane@example.com");
+
+        // Then - the write carries no server-owned field, so nothing can be erased
+        verify(userProfileRepository).updateOrCreate(eq(USER_ID), updatesCaptor.capture(), any(UserProfile.class));
+        assertThat(updatesCaptor.getValue())
+                .containsOnlyKeys("email", "displayName", "updatedAt")
+                .containsEntry("email", "jane@example.com")
+                .containsEntry("displayName", "Jane");
+
+        assertThat(result.tier()).isEqualTo(UserTier.PRO);
+        assertThat(result.credits()).isEqualTo(42);
+        assertThat(result.storage()).isEqualTo(storage);
+        assertThat(result.googleOAuthToken()).isEqualTo(ENCRYPTED_ACCESS_TOKEN);
+
+        // No read-modify-write of the whole document
+        verify(userProfileRepository, never()).findByUserId(anyString());
+        verify(userProfileRepository, never()).save(any(UserProfile.class));
+    }
+
+    @Test
+    @DisplayName("Should only touch updatedAt when no fields are provided")
+    void shouldOnlyTouchUpdatedAtWhenNoFieldsProvided() {
+        // Given
+        UserProfile storedProfile = UserProfile.builder().userId(USER_ID).email(USER_EMAIL).build();
+        when(userProfileRepository.updateOrCreate(eq(USER_ID), any(), any(UserProfile.class)))
+                .thenReturn(CompletableFuture.completedFuture(storedProfile));
+
+        // When
+        userProfileService.updateProfile(USER_ID, USER_EMAIL, null, null);
 
         // Then
-        assertThat(result.googleOAuthToken()).isEqualTo(ENCRYPTED_ACCESS_TOKEN);
-        assertThat(result.googleRefreshToken()).isEqualTo(ENCRYPTED_REFRESH_TOKEN);
-        assertThat(result.tokenExpiresAt()).isEqualTo(expiresAt);
-        assertThat(result.displayName()).isEqualTo("Updated Name");
+        verify(userProfileRepository).updateOrCreate(eq(USER_ID), updatesCaptor.capture(), any(UserProfile.class));
+        assertThat(updatesCaptor.getValue()).containsOnlyKeys("updatedAt");
+    }
 
-        ArgumentCaptor<UserProfile> profileCaptor = ArgumentCaptor.forClass(UserProfile.class);
-        verify(userProfileRepository).save(profileCaptor.capture());
+    @Test
+    @DisplayName("Should propagate repository failure when updating profile")
+    void shouldPropagateRepositoryFailureWhenUpdating() {
+        // Given
+        when(userProfileRepository.updateOrCreate(eq(USER_ID), any(), any(UserProfile.class)))
+                .thenReturn(CompletableFuture.failedFuture(new RuntimeException("Firestore unavailable")));
 
-        UserProfile savedProfile = profileCaptor.getValue();
-        assertThat(savedProfile.googleOAuthToken()).isEqualTo(ENCRYPTED_ACCESS_TOKEN);
+        // When / Then
+        assertThatThrownBy(() -> userProfileService.updateProfile(USER_ID, USER_EMAIL, "Name", null))
+                .isInstanceOf(CompletionException.class)
+                .hasRootCauseMessage("Firestore unavailable");
     }
 }

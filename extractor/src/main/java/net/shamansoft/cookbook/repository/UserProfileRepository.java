@@ -39,6 +39,22 @@ public interface UserProfileRepository {
     CompletableFuture<Void> update(String userId, Map<String, Object> updates);
 
     /**
+     * Atomically apply a partial update to an existing profile, or create the profile from
+     * {@code initialProfile} when no document exists yet.
+     * <p>
+     * An existing document is never replaced: only the keys in {@code updates} are written, so
+     * server-owned fields (tier, credits, storage, OAuth tokens, createdAt) are preserved.
+     * Creation never overwrites a document created concurrently by another writer.
+     *
+     * @param userId         Firebase UID
+     * @param updates        top-level fields to write on an existing profile (must not be empty)
+     * @param initialProfile profile to create when none exists
+     * @return CompletableFuture containing the profile as stored after the write
+     */
+    CompletableFuture<UserProfile> updateOrCreate(String userId, Map<String, Object> updates,
+                                                  UserProfile initialProfile);
+
+    /**
      * Check if user profile exists
      *
      * @param userId Firebase UID

@@ -51,12 +51,37 @@ class GoogleDriveStorageProviderTest {
         assertThat(provider.listRecipeFiles("token", "folder", 20, null)).isSameAs(expected);
     }
 
-    @Test
-    void uploadRecipeYaml_delegates() {
-        DriveService.UploadResult expected = new DriveService.UploadResult("id1", "url1");
-        when(googleDriveService.uploadRecipeYaml("token", "folder", "a.yaml", "yaml")).thenReturn(expected);
+    private static final String PAGE_KEY = "0123456789abcdef".repeat(4);
 
-        assertThat(provider.uploadRecipeYaml("token", "folder", "a.yaml", "yaml")).isSameAs(expected);
+    @Test
+    void uploadRecipeYaml_tagsTheFileWithItsPageOutput() {
+        DriveService.UploadResult expected = new DriveService.UploadResult("id1", "url1");
+        when(googleDriveService.uploadRecipeYaml("token", "folder", "a.yaml", "yaml",
+                java.util.Map.of("sarPageKey", PAGE_KEY, "sarOutput", "2"))).thenReturn(expected);
+
+        assertThat(provider.uploadRecipeYaml("token", "folder", "a.yaml", "yaml",
+                new StorageProvider.SourceTag(PAGE_KEY, 2))).isSameAs(expected);
+    }
+
+    @Test
+    void generateFileName_keepsTheTitleBasedDriveName() {
+        when(googleDriveService.generateFileName("Pie")).thenReturn("pie.yaml");
+
+        assertThat(provider.resolveFileName("token", "folder", "Pie", new StorageProvider.SourceTag(PAGE_KEY, 2)))
+                .isEqualTo("pie.yaml");
+    }
+
+    @Test
+    void findRecipeFilesByPage_readsTheOutputIndex() {
+        when(googleDriveService.findFilesByPageKey("token", "folder", PAGE_KEY)).thenReturn(java.util.List.of(
+                new GoogleDrive.TaggedFile("f1", "pie.yaml", java.util.Map.of("sarPageKey", PAGE_KEY, "sarOutput", "1")),
+                new GoogleDrive.TaggedFile("f2", "tart.yaml", java.util.Map.of("sarPageKey", PAGE_KEY, "sarOutput", "2")),
+                new GoogleDrive.TaggedFile("f3", "odd.yaml", java.util.Map.of("sarPageKey", PAGE_KEY))));
+
+        assertThat(provider.findRecipeFilesByPage("token", "folder", PAGE_KEY)).containsExactly(
+                new StorageProvider.SourceFile("f1", "pie.yaml", 1),
+                new StorageProvider.SourceFile("f2", "tart.yaml", 2),
+                new StorageProvider.SourceFile("f3", "odd.yaml", 1));
     }
 
     @Test

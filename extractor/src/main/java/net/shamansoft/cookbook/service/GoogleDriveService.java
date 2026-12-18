@@ -9,6 +9,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -64,10 +66,21 @@ public class GoogleDriveService implements DriveService {
 
     @Override
     public UploadResult uploadRecipeYaml(String authToken, String folderId, String fileName, String content) {
+        return uploadRecipeYaml(authToken, folderId, fileName, content, Map.of());
+    }
+
+    @Override
+    public UploadResult uploadRecipeYaml(String authToken, String folderId, String fileName, String content,
+                                         Map<String, String> appProperties) {
         var file = drive.getFile(fileName, folderId, authToken)
-                .map(existingFile -> drive.updateFile(existingFile, content, authToken))
-                .orElseGet(() -> drive.createFile(fileName, folderId, content, authToken));
+                .map(existingFile -> drive.updateFile(existingFile, content, appProperties, authToken))
+                .orElseGet(() -> drive.createFile(fileName, folderId, content, appProperties, authToken));
         return new UploadResult(file.id(), file.url());
+    }
+
+    @Override
+    public List<GoogleDrive.TaggedFile> findFilesByPageKey(String authToken, String folderId, String pageKey) {
+        return drive.findFilesByPageKey(authToken, folderId, pageKey);
     }
 
     @Override

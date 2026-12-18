@@ -90,7 +90,8 @@ class RecipeServiceCreateRecipeTest {
         recipeService = new RecipeService(contentHashService, storageProviderResolver, storageService,
                 recipeStoreService, recipeParser, recipeMapper, htmlExtractor,
                 compressor, transformer, validationService, geminiRestTransformer,
-                new RecipePostProcessor("1.0.0", java.time.Clock.systemUTC(), new RecipeAdjustmentService()));
+                new RecipePostProcessor("1.0.0", java.time.Clock.systemUTC(), new RecipeAdjustmentService()),
+                java.time.Clock.systemUTC());
 
         mockStorageInfo = StorageInfo.builder()
                 .type(StorageType.GOOGLE_DRIVE)
@@ -113,8 +114,8 @@ class RecipeServiceCreateRecipeTest {
         when(htmlExtractor.extractHtml(URL, SOURCE_HTML)).thenReturn(EXTRACTED_HTML);
         when(transformer.transform(eq(EXTRACTED_HTML), anyString())).thenReturn(Transformer.Response.recipe(testRecipe));
         when(validationService.toYaml(any(Recipe.class))).thenReturn(YAML);
-        when(driveService.generateFileName(TITLE)).thenReturn(FILE_NAME);
-        when(driveService.uploadRecipeYaml(ACCESS_TOKEN, FOLDER_ID, FILE_NAME, YAML))
+        when(driveService.resolveFileName(any(), any(), eq(TITLE), any())).thenReturn(FILE_NAME);
+        when(driveService.uploadRecipeYaml(eq(ACCESS_TOKEN), eq(FOLDER_ID), eq(FILE_NAME), eq(YAML), any()))
                 .thenReturn(new DriveService.UploadResult(FILE_ID, FILE_URL));
 
         RecipeResponse response = recipeService.createRecipe(USER_ID, URL, SOURCE_HTML, Compression.NONE, TITLE);
@@ -138,8 +139,8 @@ class RecipeServiceCreateRecipeTest {
         when(htmlExtractor.extractHtml(URL, EXTRACTED_HTML)).thenReturn(EXTRACTED_HTML);
         when(transformer.transform(eq(EXTRACTED_HTML), anyString())).thenReturn(Transformer.Response.recipe(testRecipe));
         when(validationService.toYaml(any(Recipe.class))).thenReturn(YAML);
-        when(driveService.generateFileName(TITLE)).thenReturn(FILE_NAME);
-        when(driveService.uploadRecipeYaml(ACCESS_TOKEN, FOLDER_ID, FILE_NAME, YAML))
+        when(driveService.resolveFileName(any(), any(), eq(TITLE), any())).thenReturn(FILE_NAME);
+        when(driveService.uploadRecipeYaml(eq(ACCESS_TOKEN), eq(FOLDER_ID), eq(FILE_NAME), eq(YAML), any()))
                 .thenReturn(new DriveService.UploadResult(FILE_ID, FILE_URL));
 
         RecipeResponse response = recipeService.createRecipe(USER_ID, URL, SOURCE_HTML, Compression.BASE64_GZIP, TITLE);
@@ -159,8 +160,8 @@ class RecipeServiceCreateRecipeTest {
         when(htmlExtractor.extractHtml(URL, SOURCE_HTML)).thenReturn(EXTRACTED_HTML);
         when(transformer.transform(eq(EXTRACTED_HTML), anyString())).thenReturn(Transformer.Response.recipe(testRecipe));
         when(validationService.toYaml(any(Recipe.class))).thenReturn(YAML);
-        when(driveService.generateFileName(TITLE)).thenReturn(FILE_NAME);
-        when(driveService.uploadRecipeYaml(ACCESS_TOKEN, FOLDER_ID, FILE_NAME, YAML))
+        when(driveService.resolveFileName(any(), any(), eq(TITLE), any())).thenReturn(FILE_NAME);
+        when(driveService.uploadRecipeYaml(eq(ACCESS_TOKEN), eq(FOLDER_ID), eq(FILE_NAME), eq(YAML), any()))
                 .thenReturn(new DriveService.UploadResult(FILE_ID, FILE_URL));
 
         recipeService.createRecipe(USER_ID, URL, SOURCE_HTML, null, TITLE);
@@ -181,8 +182,8 @@ class RecipeServiceCreateRecipeTest {
         when(htmlExtractor.extractHtml(eq(URL), isNull())).thenReturn(EXTRACTED_HTML);
         when(transformer.transform(eq(EXTRACTED_HTML), anyString())).thenReturn(Transformer.Response.recipe(testRecipe));
         when(validationService.toYaml(any(Recipe.class))).thenReturn(YAML);
-        when(driveService.generateFileName(TITLE)).thenReturn(FILE_NAME);
-        when(driveService.uploadRecipeYaml(any(), any(), any(), any()))
+        when(driveService.resolveFileName(any(), any(), eq(TITLE), any())).thenReturn(FILE_NAME);
+        when(driveService.uploadRecipeYaml(any(), any(), any(), any(), any()))
                 .thenReturn(new DriveService.UploadResult(FILE_ID, FILE_URL));
 
         RecipeResponse response = recipeService.createRecipe(USER_ID, URL, SOURCE_HTML, Compression.BASE64_GZIP, TITLE);
@@ -202,8 +203,8 @@ class RecipeServiceCreateRecipeTest {
         when(htmlExtractor.fetchWithFallback(URL)).thenReturn(PageContent.markdown(markdown));
         when(transformer.transformMarkdown(markdown, URL)).thenReturn(Transformer.Response.recipe(testRecipe));
         when(validationService.toYaml(any(Recipe.class))).thenReturn(YAML);
-        when(driveService.generateFileName(TITLE)).thenReturn(FILE_NAME);
-        when(driveService.uploadRecipeYaml(ACCESS_TOKEN, FOLDER_ID, FILE_NAME, YAML))
+        when(driveService.resolveFileName(any(), any(), eq(TITLE), any())).thenReturn(FILE_NAME);
+        when(driveService.uploadRecipeYaml(eq(ACCESS_TOKEN), eq(FOLDER_ID), eq(FILE_NAME), eq(YAML), any()))
                 .thenReturn(new DriveService.UploadResult(FILE_ID, FILE_URL));
 
         RecipeResponse response = recipeService.createRecipeFromUrl(USER_ID, URL, TITLE);
@@ -225,8 +226,8 @@ class RecipeServiceCreateRecipeTest {
         when(htmlExtractor.fetchWithFallback(URL)).thenReturn(PageContent.html(EXTRACTED_HTML));
         when(transformer.transform(EXTRACTED_HTML, URL)).thenReturn(Transformer.Response.recipe(testRecipe));
         when(validationService.toYaml(any(Recipe.class))).thenReturn(YAML);
-        when(driveService.generateFileName(TITLE)).thenReturn(FILE_NAME);
-        when(driveService.uploadRecipeYaml(ACCESS_TOKEN, FOLDER_ID, FILE_NAME, YAML))
+        when(driveService.resolveFileName(any(), any(), eq(TITLE), any())).thenReturn(FILE_NAME);
+        when(driveService.uploadRecipeYaml(eq(ACCESS_TOKEN), eq(FOLDER_ID), eq(FILE_NAME), eq(YAML), any()))
                 .thenReturn(new DriveService.UploadResult(FILE_ID, FILE_URL));
 
         RecipeResponse response = recipeService.createRecipeFromUrl(USER_ID, URL, TITLE);
@@ -278,7 +279,7 @@ class RecipeServiceCreateRecipeTest {
         assertThat(response.isRecipe()).isFalse();
         assertThat(response.driveFileId()).isNull();
         verify(recipeStoreService).storeInvalidRecipe(HASH, URL);
-        verify(driveService, never()).uploadRecipeYaml(any(), any(), any(), any());
+        verify(driveService, never()).uploadRecipeYaml(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -305,9 +306,9 @@ class RecipeServiceCreateRecipeTest {
         when(contentHashService.generateContentHash(URL)).thenReturn(HASH);
         when(recipeStoreService.findCachedRecipes(HASH))
                 .thenReturn(Optional.of(RecipeStoreService.CachedRecipes.valid(List.of(testRecipe))));
-        when(validationService.toYaml(testRecipe)).thenReturn(YAML);
-        when(driveService.generateFileName(TITLE)).thenReturn(FILE_NAME);
-        when(driveService.uploadRecipeYaml(ACCESS_TOKEN, FOLDER_ID, FILE_NAME, YAML))
+        when(validationService.toYaml(any(Recipe.class))).thenReturn(YAML);
+        when(driveService.resolveFileName(any(), any(), eq(TITLE), any())).thenReturn(FILE_NAME);
+        when(driveService.uploadRecipeYaml(eq(ACCESS_TOKEN), eq(FOLDER_ID), eq(FILE_NAME), eq(YAML), any()))
                 .thenReturn(new DriveService.UploadResult(FILE_ID, FILE_URL));
 
         RecipeResponse response = recipeService.createRecipe(USER_ID, URL, SOURCE_HTML, Compression.NONE, TITLE);
@@ -361,7 +362,7 @@ class RecipeServiceCreateRecipeTest {
                 .isInstanceOf(RuntimeException.class)
                 .hasMessageContaining("AI transformation failed");
 
-        verify(driveService, never()).uploadRecipeYaml(any(), any(), any(), any());
+        verify(driveService, never()).uploadRecipeYaml(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -374,8 +375,8 @@ class RecipeServiceCreateRecipeTest {
         when(htmlExtractor.extractHtml(URL, SOURCE_HTML)).thenReturn(EXTRACTED_HTML);
         when(transformer.transform(eq(EXTRACTED_HTML), anyString())).thenReturn(Transformer.Response.recipe(testRecipe));
         when(validationService.toYaml(any(Recipe.class))).thenReturn(YAML);
-        when(driveService.generateFileName(TITLE)).thenReturn(FILE_NAME);
-        when(driveService.uploadRecipeYaml(ACCESS_TOKEN, FOLDER_ID, FILE_NAME, YAML))
+        when(driveService.resolveFileName(any(), any(), eq(TITLE), any())).thenReturn(FILE_NAME);
+        when(driveService.uploadRecipeYaml(eq(ACCESS_TOKEN), eq(FOLDER_ID), eq(FILE_NAME), eq(YAML), any()))
                 .thenThrow(new RuntimeException("Drive upload failed"));
 
         assertThatThrownBy(() -> recipeService.createRecipe(USER_ID, URL, SOURCE_HTML, Compression.NONE, TITLE))
@@ -394,7 +395,7 @@ class RecipeServiceCreateRecipeTest {
         RecipeResponse response = recipeService.createRecipe(USER_ID, URL, SOURCE_HTML, Compression.NONE, TITLE);
 
         assertThat(response.isRecipe()).isFalse();
-        verify(driveService, never()).uploadRecipeYaml(any(), any(), any(), any());
+        verify(driveService, never()).uploadRecipeYaml(any(), any(), any(), any(), any());
     }
 
     private Recipe createTestRecipe() {

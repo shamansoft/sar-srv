@@ -5,6 +5,8 @@ import net.shamansoft.cookbook.dto.StorageType;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -29,7 +31,7 @@ public class GoogleDriveStorageProvider implements StorageProvider {
     }
 
     @Override
-    public String generateFileName(String title) {
+    public String resolveFileName(String accessToken, String folderId, String title, SourceTag source) {
         return googleDriveService.generateFileName(title);
     }
 
@@ -40,8 +42,30 @@ public class GoogleDriveStorageProvider implements StorageProvider {
     }
 
     @Override
-    public DriveService.UploadResult uploadRecipeYaml(String accessToken, String folderId, String fileName, String content) {
-        return googleDriveService.uploadRecipeYaml(accessToken, folderId, fileName, content);
+    public DriveService.UploadResult uploadRecipeYaml(String accessToken, String folderId, String fileName,
+                                                      String content, SourceTag source) {
+        return googleDriveService.uploadRecipeYaml(accessToken, folderId, fileName, content, Map.of(
+                GoogleDrive.SAR_PAGE_KEY, source.pageKey(),
+                GoogleDrive.SAR_OUTPUT, String.valueOf(source.output())));
+    }
+
+    /**
+     * Matches the {@code sarPageKey} app property; a file without a readable {@code sarOutput} counts as
+     * output 1.
+     */
+    @Override
+    public List<SourceFile> findRecipeFilesByPage(String accessToken, String folderId, String pageKey) {
+        return googleDriveService.findFilesByPageKey(accessToken, folderId, pageKey).stream()
+                .map(f -> new SourceFile(f.id(), f.name(), outputIndex(f.appProperties().get(GoogleDrive.SAR_OUTPUT))))
+                .toList();
+    }
+
+    private static int outputIndex(String value) {
+        try {
+            return value == null ? 1 : Math.max(1, Integer.parseInt(value));
+        } catch (NumberFormatException notANumber) {
+            return 1;
+        }
     }
 
     @Override
