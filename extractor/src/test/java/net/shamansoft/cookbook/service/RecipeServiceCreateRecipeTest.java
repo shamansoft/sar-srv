@@ -335,8 +335,8 @@ class RecipeServiceCreateRecipeTest {
         when(pageFingerprintService.fingerprint(PageContent.html(EXTRACTED_HTML))).thenReturn("fp-new");
         when(transformer.transform(EXTRACTED_HTML, URL)).thenReturn(Transformer.Response.recipe(freshRecipe));
         when(validationService.toYaml(any(Recipe.class))).thenReturn(YAML);
-        when(driveService.generateFileName(TITLE)).thenReturn(FILE_NAME);
-        when(driveService.uploadRecipeYaml(ACCESS_TOKEN, FOLDER_ID, FILE_NAME, YAML))
+        when(driveService.resolveFileName(any(), any(), eq(TITLE), any())).thenReturn(FILE_NAME);
+        when(driveService.uploadRecipeYaml(eq(ACCESS_TOKEN), eq(FOLDER_ID), eq(FILE_NAME), eq(YAML), any()))
                 .thenReturn(new DriveService.UploadResult(FILE_ID, FILE_URL));
 
         RecipeResponse response = recipeService.createRecipe(USER_ID, URL, SOURCE_HTML, Compression.NONE, TITLE);
@@ -355,9 +355,9 @@ class RecipeServiceCreateRecipeTest {
         when(compressor.decompress(SOURCE_HTML)).thenThrow(new IOException("not gzip"));
         when(recipeStoreService.findCachedRecipes(HASH)).thenReturn(Optional.of(RecipeStoreService.CachedRecipes
                 .valid(List.of(cachedRecipe), "fp-old", Instant.now().minusSeconds(60))));
-        when(validationService.toYaml(cachedRecipe)).thenReturn(YAML);
-        when(driveService.generateFileName(TITLE)).thenReturn(FILE_NAME);
-        when(driveService.uploadRecipeYaml(ACCESS_TOKEN, FOLDER_ID, FILE_NAME, YAML))
+        when(validationService.toYaml(any(Recipe.class))).thenReturn(YAML);
+        when(driveService.resolveFileName(any(), any(), eq(TITLE), any())).thenReturn(FILE_NAME);
+        when(driveService.uploadRecipeYaml(eq(ACCESS_TOKEN), eq(FOLDER_ID), eq(FILE_NAME), eq(YAML), any()))
                 .thenReturn(new DriveService.UploadResult(FILE_ID, FILE_URL));
 
         RecipeResponse response = recipeService.createRecipe(USER_ID, URL, SOURCE_HTML, Compression.BASE64_GZIP, TITLE);
