@@ -7,13 +7,13 @@ import java.util.concurrent.CompletableFuture;
 
 public interface RecipeRepository {
 
-    CompletableFuture<Optional<StoredRecipe>> findByContentHash(String contentHash);
+    CompletableFuture<Optional<StoredRecipe>> findByUrlKey(String urlKey);
 
     CompletableFuture<Void> save(StoredRecipe recipe);
 
-    CompletableFuture<Boolean> existsByContentHash(String contentHash);
+    CompletableFuture<Boolean> existsByUrlKey(String urlKey);
 
-    CompletableFuture<Void> deleteByContentHash(String contentHash);
+    CompletableFuture<Void> deleteByUrlKey(String urlKey);
 
     CompletableFuture<Long> count();
 }

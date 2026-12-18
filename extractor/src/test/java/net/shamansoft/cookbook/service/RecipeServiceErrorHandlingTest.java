@@ -52,7 +52,7 @@ class RecipeServiceErrorHandlingTest {
     private static final String ACCESS_TOKEN = "token-123";
 
     @Mock
-    private ContentHashService contentHashService;
+    private UrlKeyService urlKeyService;
 
     @Mock
     private StorageProvider driveService;
@@ -73,6 +73,7 @@ class RecipeServiceErrorHandlingTest {
 
     @Mock
     private HtmlExtractor htmlExtractor;
+    private final PageFingerprintService pageFingerprintService = org.mockito.Mockito.mock(PageFingerprintService.class);
 
     @Mock
     private Compressor compressor;
@@ -90,7 +91,7 @@ class RecipeServiceErrorHandlingTest {
 
     @BeforeEach
     void setUp() {
-        lenient().when(contentHashService.generateContentHash(anyString())).thenReturn(HASH);
+        lenient().when(urlKeyService.generateUrlKey(anyString())).thenReturn(HASH);
         lenient().when(recipeStoreService.findCachedRecipes(anyString())).thenReturn(Optional.empty());
         lenient().when(storageService.getStorageInfo(anyString())).thenAnswer(invocation -> {
             StorageInfo storage = new StorageInfo(
@@ -110,11 +111,11 @@ class RecipeServiceErrorHandlingTest {
                 .when(storageProviderResolver.resolve(any(net.shamansoft.cookbook.dto.StorageType.class)))
                 .thenReturn(driveService);
         recipeService = new RecipeService(
-                contentHashService, storageProviderResolver, storageService, recipeStoreService,
+                urlKeyService, storageProviderResolver, storageService, recipeStoreService,
                 recipeParser, recipeMapper, htmlExtractor, compressor, transformer,
                 validationService, geminiRestTransformer,
                 new RecipePostProcessor("1.0.0", java.time.Clock.systemUTC(), new RecipeAdjustmentService()),
-                java.time.Clock.systemUTC()
+                pageFingerprintService, java.time.Clock.systemUTC()
         );
     }
 
@@ -229,7 +230,8 @@ class RecipeServiceErrorHandlingTest {
 
         Recipe cachedRecipe = createTestRecipe("Cached Recipe");
         when(recipeStoreService.findCachedRecipes(HASH))
-                .thenReturn(Optional.of(RecipeStoreService.CachedRecipes.valid(List.of(cachedRecipe))));
+                .thenReturn(Optional.of(RecipeStoreService.CachedRecipes.valid(List.of(cachedRecipe), "fp-1", null)));
+        when(pageFingerprintService.fingerprint(any())).thenReturn("fp-1");
         when(driveService.resolveFileName(any(), any(), eq("Cached Recipe"), any())).thenReturn("recipe.yaml");
         when(validationService.toYaml(any(Recipe.class))).thenReturn("cached: yaml");
         when(driveService.uploadRecipeYaml(eq(ACCESS_TOKEN), eq(FOLDER_ID), eq("recipe.yaml"), eq("cached: yaml"), any()))
@@ -248,7 +250,8 @@ class RecipeServiceErrorHandlingTest {
         setupContentHash();
 
         when(recipeStoreService.findCachedRecipes(HASH))
-                .thenReturn(Optional.of(RecipeStoreService.CachedRecipes.invalid()));
+                .thenReturn(Optional.of(RecipeStoreService.CachedRecipes.invalid("fp-1", null)));
+        when(pageFingerprintService.fingerprint(any())).thenReturn("fp-1");
 
         RecipeResponse response = recipeService.createRecipe(USER_ID, URL, SOURCE_HTML, Compression.NONE, TITLE);
 
@@ -308,7 +311,7 @@ class RecipeServiceErrorHandlingTest {
     }
 
     private void setupContentHash() {
-        when(contentHashService.generateContentHash(URL)).thenReturn(HASH);
+        when(urlKeyService.generateUrlKey(URL)).thenReturn(HASH);
     }
 
     private void setupCacheMiss() {

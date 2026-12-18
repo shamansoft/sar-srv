@@ -64,7 +64,7 @@ class RecipeServiceUpdateTest {
 
     private StorageProvider provider;
     private StorageService storageService;
-    private ContentHashService contentHashService;
+    private UrlKeyService urlKeyService;
     private RecipeStoreService recipeStoreService;
     private StorageProviderResolver resolver;
     private RecipeService service;
@@ -86,17 +86,21 @@ class RecipeServiceUpdateTest {
         when(provider.getFileMetadata(TOKEN, FILE_ID))
                 .thenReturn(new GoogleDrive.DriveFileMetadata(FILE_ID, "pancakes.yaml", "application/x-yaml", MODIFIED));
 
-        contentHashService = mock(ContentHashService.class);
+        urlKeyService = mock(UrlKeyService.class);
         recipeStoreService = mock(RecipeStoreService.class);
         service = newService(Clock.systemUTC());
     }
 
+    private final HtmlExtractor htmlExtractor = mock(HtmlExtractor.class);
+    private final PageFingerprintService pageFingerprintService = mock(PageFingerprintService.class);
+
     private RecipeService newService(Clock clock) {
-        return new RecipeService(contentHashService, resolver, storageService,
-                recipeStoreService, parser, new RecipeMapper(), mock(HtmlExtractor.class),
+        return new RecipeService(urlKeyService, resolver, storageService,
+                recipeStoreService, parser, new RecipeMapper(), htmlExtractor,
                 mock(Compressor.class), mock(Transformer.class), new RecipeValidationService(),
                 mock(GeminiRestTransformer.class),
-                new RecipePostProcessor("1.0.0", Clock.systemUTC(), new RecipeAdjustmentService()), clock);
+                new RecipePostProcessor("1.0.0", Clock.systemUTC(), new RecipeAdjustmentService()),
+                pageFingerprintService, clock);
     }
 
     private String writtenYaml() {
@@ -291,9 +295,9 @@ class RecipeServiceUpdateTest {
 
     @Test
     void createRecipe_overwritingFileKeepsItsUserNotes() throws Exception {
-        when(contentHashService.generateContentHash(anyString())).thenReturn("hash");
+        when(urlKeyService.generateUrlKey(anyString())).thenReturn("hash");
         when(recipeStoreService.findCachedRecipes("hash"))
-                .thenReturn(Optional.of(RecipeStoreService.CachedRecipes.valid(List.of(extracted()))));
+                .thenReturn(Optional.of(RecipeStoreService.CachedRecipes.valid(List.of(extracted()), null, java.time.Instant.now())));
         when(provider.resolveFileName(any(), any(), eq("Pancakes"), any())).thenReturn("pancakes.yaml");
         when(provider.findRecipeYaml(TOKEN, "folder", "pancakes.yaml"))
                 .thenReturn(Optional.of(STORED_YAML + "user_notes: \"Less sugar\"\n"));
@@ -309,9 +313,9 @@ class RecipeServiceUpdateTest {
 
     @Test
     void createRecipe_overwritingFileKeepsItsUserTags() throws Exception {
-        when(contentHashService.generateContentHash(anyString())).thenReturn("hash");
+        when(urlKeyService.generateUrlKey(anyString())).thenReturn("hash");
         when(recipeStoreService.findCachedRecipes("hash"))
-                .thenReturn(Optional.of(RecipeStoreService.CachedRecipes.valid(List.of(extracted()))));
+                .thenReturn(Optional.of(RecipeStoreService.CachedRecipes.valid(List.of(extracted()), null, java.time.Instant.now())));
         when(provider.resolveFileName(any(), any(), eq("Pancakes"), any())).thenReturn("pancakes.yaml");
         when(provider.findRecipeYaml(TOKEN, "folder", "pancakes.yaml"))
                 .thenReturn(Optional.of(STORED_YAML + "user_tags:\n- \"weeknight\"\n"));
@@ -327,9 +331,9 @@ class RecipeServiceUpdateTest {
 
     @Test
     void createRecipe_failedLookupOfExistingFileStillSaves() throws Exception {
-        when(contentHashService.generateContentHash(anyString())).thenReturn("hash");
+        when(urlKeyService.generateUrlKey(anyString())).thenReturn("hash");
         when(recipeStoreService.findCachedRecipes("hash"))
-                .thenReturn(Optional.of(RecipeStoreService.CachedRecipes.valid(List.of(extracted()))));
+                .thenReturn(Optional.of(RecipeStoreService.CachedRecipes.valid(List.of(extracted()), null, java.time.Instant.now())));
         when(provider.resolveFileName(any(), any(), eq("Pancakes"), any())).thenReturn("pancakes.yaml");
         when(provider.findRecipeYaml(TOKEN, "folder", "pancakes.yaml"))
                 .thenThrow(new IllegalStateException("drive 503"));
@@ -352,9 +356,9 @@ class RecipeServiceUpdateTest {
     }
 
     private void stubPageSave(RecipeStoreService.CachedRecipes cached) throws Exception {
-        when(contentHashService.generateContentHash(anyString())).thenReturn("hash");
-        when(contentHashService.normalizeUrl(anyString()))
-                .thenAnswer(inv -> new ContentHashService().normalizeUrl(inv.getArgument(0)));
+        when(urlKeyService.generateUrlKey(anyString())).thenReturn("hash");
+        when(urlKeyService.normalizeUrl(anyString()))
+                .thenAnswer(inv -> new UrlKeyService().normalizeUrl(inv.getArgument(0)));
         when(recipeStoreService.findCachedRecipes("hash")).thenReturn(Optional.of(cached));
         when(provider.resolveFileName(any(), any(), anyString(), any())).thenReturn("pancakes.yaml");
         when(provider.uploadRecipeYaml(eq(TOKEN), eq("folder"), anyString(), anyString(), any()))
@@ -364,12 +368,12 @@ class RecipeServiceUpdateTest {
     @Test
     void createRecipe_cacheHitWritesTheCacheEntryTimeAndSourceHash() throws Exception {
         Instant cachedAt = Instant.parse("2026-11-01T08:30:00.123Z");
-        stubPageSave(new RecipeStoreService.CachedRecipes(true, List.of(extracted()), cachedAt));
+        stubPageSave(new RecipeStoreService.CachedRecipes(true, List.of(extracted()), null, cachedAt));
         service = newService(Clock.fixed(Instant.parse("2026-12-08T00:00:00Z"), java.time.ZoneOffset.UTC));
 
         service.createRecipe(USER_ID, PANCAKES_URL, null, null, null);
 
-        String pageKey = PageKey.forUrl(new ContentHashService(), "https://example.com/pancakes");
+        String pageKey = PageKey.forUrl(new UrlKeyService(), "https://example.com/pancakes");
         Recipe stored = uploadedFor(new StorageProvider.SourceTag(pageKey, 1));
         assertThat(stored.metadata().extractedAt()).isEqualTo(Instant.parse("2026-11-01T08:30:00Z"));
         assertThat(stored.metadata().sourceHash()).isEqualTo(RecipeSourceHash.of(extracted()));
@@ -377,7 +381,8 @@ class RecipeServiceUpdateTest {
 
     @Test
     void createRecipe_withoutACacheTimeWritesNowAndKeepsTheExistingCreationDate() throws Exception {
-        stubPageSave(RecipeStoreService.CachedRecipes.valid(List.of(extracted())));
+        stubPageSave(RecipeStoreService.CachedRecipes.valid(List.of(extracted()), "fp", null));
+        when(pageFingerprintService.fingerprint(any())).thenReturn("fp");
         when(provider.findRecipeYaml(TOKEN, "folder", "pancakes.yaml")).thenReturn(Optional.of(
                 STORED_YAML.replace("  tags:", "  date_created: \"2025-03-04\"\n  tags:")
                         + "user_notes: \"Less sugar\"\n"));
@@ -386,7 +391,7 @@ class RecipeServiceUpdateTest {
         service.createRecipe(USER_ID, PANCAKES_URL, null, null, null);
 
         Recipe stored = uploadedFor(new StorageProvider.SourceTag(
-                PageKey.forUrl(new ContentHashService(), PANCAKES_URL), 1));
+                PageKey.forUrl(new UrlKeyService(), PANCAKES_URL), 1));
         assertThat(stored.metadata().extractedAt()).isEqualTo(Instant.parse("2026-12-08T09:10:11Z"));
         assertThat(stored.metadata().dateCreated()).isEqualTo(java.time.LocalDate.of(2025, 3, 4));
         assertThat(stored.userNotes()).isEqualTo("Less sugar");
@@ -399,11 +404,11 @@ class RecipeServiceUpdateTest {
                 new RecipeMetadata("Syrup", "https://example.com/pancakes", null, null, null, null,
                         List.of(), null, null, null, null, null, null),
                 null, List.of(), null, List.of(), null, null, null);
-        stubPageSave(RecipeStoreService.CachedRecipes.valid(List.of(extracted(), second)));
+        stubPageSave(RecipeStoreService.CachedRecipes.valid(List.of(extracted(), second), null, Instant.now()));
 
         service.createRecipe(USER_ID, PANCAKES_URL, null, null, null);
 
-        String pageKey = PageKey.forUrl(new ContentHashService(), PANCAKES_URL);
+        String pageKey = PageKey.forUrl(new UrlKeyService(), PANCAKES_URL);
         assertThat(uploadedFor(new StorageProvider.SourceTag(pageKey, 1)).metadata().title()).isEqualTo("Pancakes");
         assertThat(uploadedFor(new StorageProvider.SourceTag(pageKey, 2)).metadata().title()).isEqualTo("Syrup");
         verify(provider).resolveFileName(TOKEN, "folder", "Syrup", new StorageProvider.SourceTag(pageKey, 2));

@@ -14,7 +14,7 @@
   - [ ] Test read-after-write consistency of page lookups: a Drive `appProperties` query by source, and a Dropbox `list_folder` listing matched on the page-key suffix in the file name.
   - [x] Re-key the reservation store by user and page instead of a client save ID, and delete reservations once settled.
   - [x] Write `extracted_at` and `source_hash` to recipe files, and name new Dropbox files `<title>--<key10>[-n].yaml`.
-  - [ ] Fingerprint the extraction cache by page content (next PR; see "Extraction cache fingerprinting").
+  - [x] Fingerprint the extraction cache by page content (see "Extraction cache fingerprinting").
 - [ ] Add expiring subscriptions and validate renewals and reversals.
 - [ ] Qualify additional checkout providers.
 - [ ] Publish the first EULA before selling credits. It must include the credit and three-month re-grab rule below.

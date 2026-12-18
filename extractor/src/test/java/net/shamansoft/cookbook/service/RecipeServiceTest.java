@@ -21,7 +21,7 @@ class RecipeServiceTest {
     @Test
     void createRecipe_storesYaml_whenRecipeDetected() throws Exception {
         // Arrange: minimal happy path with many dependencies mocked
-        ContentHashService contentHashService = mock(ContentHashService.class);
+        UrlKeyService urlKeyService = mock(UrlKeyService.class);
         StorageProvider driveService = mock(StorageProvider.class);
         StorageProviderResolver storageProviderResolver = mock(StorageProviderResolver.class);
         when(storageProviderResolver.resolve(any(net.shamansoft.cookbook.dto.StorageType.class))).thenReturn(driveService);
@@ -33,7 +33,7 @@ class RecipeServiceTest {
         Transformer transformer = mock(Transformer.class);
         RecipeValidationService validationService = mock(RecipeValidationService.class);
 
-        when(contentHashService.generateContentHash(anyString())).thenReturn("hash1");
+        when(urlKeyService.generateUrlKey(anyString())).thenReturn("hash1");
 
         // storage info - configured (use canonical record constructor)
         StorageInfo storage = new StorageInfo(
@@ -66,10 +66,10 @@ class RecipeServiceTest {
         // Build service (AdaptiveCleaningTransformerService now owns cleaning; no HtmlCleaner in RecipeService)
         Compressor compressor = mock(Compressor.class);
         GeminiRestTransformer geminiRestTransformer = mock(GeminiRestTransformer.class);
-        RecipeService svc = new RecipeService(contentHashService, storageProviderResolver, storageService, recipeStoreService,
+        RecipeService svc = new RecipeService(urlKeyService, storageProviderResolver, storageService, recipeStoreService,
                 recipeParser, recipeMapper, htmlExtractor, compressor, transformer, validationService, geminiRestTransformer,
                 new RecipePostProcessor("1.0.0", java.time.Clock.systemUTC(), new RecipeAdjustmentService()),
-                java.time.Clock.systemUTC());
+                org.mockito.Mockito.mock(PageFingerprintService.class), java.time.Clock.systemUTC());
 
         // Act
         var resp = svc.createRecipe("user1", "http://u", "rawHtml", null, "My Title");
@@ -82,7 +82,7 @@ class RecipeServiceTest {
 
     @Test
     void createRecipe_throwsWhenNoFolder() throws IOException {
-        ContentHashService contentHashService = mock(ContentHashService.class);
+        UrlKeyService urlKeyService = mock(UrlKeyService.class);
         StorageProvider driveService = mock(StorageProvider.class);
         StorageProviderResolver storageProviderResolver = mock(StorageProviderResolver.class);
         when(storageProviderResolver.resolve(any(net.shamansoft.cookbook.dto.StorageType.class))).thenReturn(driveService);
@@ -101,10 +101,10 @@ class RecipeServiceTest {
 
         Compressor compressor = mock(Compressor.class);
         GeminiRestTransformer geminiRestTransformer = mock(GeminiRestTransformer.class);
-        RecipeService svc = new RecipeService(contentHashService, storageProviderResolver, storageService, recipeStoreService,
+        RecipeService svc = new RecipeService(urlKeyService, storageProviderResolver, storageService, recipeStoreService,
                 recipeParser, recipeMapper, htmlExtractor, compressor, transformer, validationService, geminiRestTransformer,
                 new RecipePostProcessor("1.0.0", java.time.Clock.systemUTC(), new RecipeAdjustmentService()),
-                java.time.Clock.systemUTC());
+                org.mockito.Mockito.mock(PageFingerprintService.class), java.time.Clock.systemUTC());
 
         try {
             svc.createRecipe("user1", "http://u", "rawHtml", null, "title");
