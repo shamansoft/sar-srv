@@ -308,7 +308,7 @@ class RecipeServiceCreateRecipeTest {
         when(storageService.getStorageInfo(USER_ID)).thenReturn(mockStorageInfo);
         when(urlKeyService.generateUrlKey(URL)).thenReturn(HASH);
         when(recipeStoreService.findCachedRecipes(HASH))
-                .thenReturn(Optional.of(RecipeStoreService.CachedRecipes.valid(List.of(testRecipe), "fp-1", null)));
+                .thenReturn(Optional.of(RecipeStoreService.CachedRecipes.valid(List.of(testRecipe), "fp-1", Instant.now())));
         when(htmlExtractor.extractHtml(URL, SOURCE_HTML)).thenReturn(EXTRACTED_HTML);
         when(pageFingerprintService.fingerprint(PageContent.html(EXTRACTED_HTML))).thenReturn("fp-1");
         when(validationService.toYaml(any(Recipe.class))).thenReturn(YAML);

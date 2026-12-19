@@ -87,7 +87,7 @@ Only server code can write these records. Firestore transaction callbacks may re
 
 **Change (next PR).**
 - Keep the URL hash as the cache key, and rename it to what it is. Add a page fingerprint and `extractedAt` to each entry. The fingerprint is a SHA-256 of the page content after the existing HTML cleanup, so scripts, ads and tracking markup do not change it.
-- When page content is available (HTML from the extension, or a page SAR loads), compute its fingerprint. A matching fingerprint reuses the cached extraction without calling Gemini. A different fingerprint extracts again and replaces the entry.
+- When page content is available (HTML from the extension, or a page SAR loads), compute its fingerprint. A matching fingerprint reuses a cached extraction less than three months old without calling Gemini; an older one is extracted again, so a charged re-save records a new `extracted_at`. A different fingerprint extracts again and replaces the entry.
 - A request without page content uses the entry only while it is less than three months old. Older entries are refreshed.
 - `extracted_at` in the recipe file comes from the entry. A cache hit carries the entry's `extractedAt`; a new extraction sets it to now.
 

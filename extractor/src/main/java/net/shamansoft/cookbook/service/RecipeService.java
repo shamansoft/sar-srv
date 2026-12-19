@@ -200,11 +200,13 @@ public class RecipeService {
      * and cached not-a-recipe verdicts:
      * <ul>
      *   <li>Page content provided (HTML from the extension): reuse the entry only when its page fingerprint equals
-     *       the provided page's fingerprint.</li>
+     *       the provided page's fingerprint and its extraction is less than three calendar months old (UTC).</li>
      *   <li>No page content provided: reuse the entry while its extraction is less than three calendar months old
-     *       (UTC). Otherwise load the page and compare fingerprints as above.</li>
+     *       (UTC). Otherwise load the page and extract again.</li>
      * </ul>
-     * A reused entry keeps its {@code extractedAt}; checking the page never changes it.
+     * A reused entry keeps its {@code extractedAt}; checking the page never changes it. An older entry is never
+     * reused on a match alone: a re-save of it is charged, and writing its old time back would charge every later
+     * re-save too.
      * <p>
      * A stale entry is also returned unchanged, with nothing written, when the refresh fails (the page load, the
      * fingerprint or the extraction throws), or when a valid entry would be replaced by a not-a-recipe verdict from
@@ -222,12 +224,12 @@ public class RecipeService {
             try {
                 PageContent page = source.load();
                 String fingerprint = pageFingerprintService.fingerprint(page);
-                if (hit.matches(fingerprint)) {
+                if (hit.matches(fingerprint) && hit.isFresh(clock)) {
                     log.debug("Cache HIT (page fingerprint matches) for URL key: {}", urlKey);
                     return CachedExtraction.fromCache(hit);
                 }
                 log.info("Cache entry is stale ({}) - re-extracting URL: {}",
-                        hit.pageFingerprint() == null ? "no page fingerprint" : "page fingerprint changed", url);
+                        !hit.matches(fingerprint) ? "page fingerprint missing or changed" : "three months old or older", url);
                 return refresh(url, urlKey, hit, source, page, fingerprint);
             } catch (IOException | RuntimeException e) {
                 // A failed refresh must not lose the cached extraction; the entry stays as it was
