@@ -263,18 +263,31 @@ FIRESTORE_ENABLED=true
 
 ### Entitlement / Quota Configuration
 
-Per-user daily quota system enforced via AOP (`@CheckEntitlement`):
-- `@CheckEntitlement` is placed on **controller** methods (`RecipeController.createRecipe`, `RecipeController.createCustomRecipe`, `RecipeController.createRecipeFromUrl`), not on service methods — ensures the AOP proxy is always entered for HTTP requests
-- `entitlement.plans.{FREE|PRO|ENTERPRISE}.{RECIPE_EXTRACTION|YOUTUBE_EXTRACTION}.daily` — daily limit (-1 = unlimited for PRO/ENTERPRISE)
-- `ENTITLEMENT_FREE_RECIPE_DAILY` env var (default: 5) — FREE tier recipe daily limit
+**Recipe saves are billed per page** (`POST /v1/recipes`, `/v1/recipes/url`, `/v1/recipes/custom`), not by the aspect:
+`RecipeService` derives the page key (`PageKey.forUrl`, or `forContent` for custom), `PageSaveBilling` reserves it in
+`FirestoreRecipeSaveBilling` (`billing_accounts/{uid}/recipe_saves/{pageKey}`) before extraction, and `RecipePageSaver`
+writes the files and settles: one unit per page (free daily and monthly windows first, then purchased credits in
+`billing_accounts/{uid}.availableCredits`), released when the page is unchanged and was extracted less than three calendar
+months ago, on no recipe, or on a failure before any write. Billing **fails closed**: a Firestore error or a `billing-ms`
+timeout returns 503 (`DatabaseUnavailableException`) and nothing is saved. A request for a page whose reservation is open
+writes nothing: it waits for that reservation to settle, then starts over from reserve (503 if it is still open after
+`join-wait-ms`). PRO and ENTERPRISE skip billing entirely. See `docs/plans/20261204-payments-entitlements-and-recipe-credits.md`.
+
+Refused saves are counted as `entitlement.check{operation=RECIPE_EXTRACTION,outcome=BILLING_UNAVAILABLE}`. No endpoint on `main`
+is annotated with `@CheckEntitlement` now; the aspect path below (`EntitlementAspect`, `EntitlementService`) remains for an
+operation that annotates a controller method (only `YOUTUBE_EXTRACTION`, on the unmerged `youtube-prompt` branch):
+- `entitlement.plans.{FREE|PRO|ENTERPRISE}.{RECIPE_EXTRACTION|YOUTUBE_EXTRACTION}.daily` — daily limit (-1 = unlimited, for PRO/ENTERPRISE only)
+- `ENTITLEMENT_FREE_RECIPE_DAILY` env var (default: 2) — FREE tier recipe daily limit
+- `ENTITLEMENT_FREE_RECIPE_MONTHLY` env var (default: 10) — FREE tier recipe monthly limit (`entitlement.plans.*.RECIPE_EXTRACTION.monthly`, required; -1 = unlimited for PRO/ENTERPRISE only — a negative FREE recipe daily or monthly limit fails startup)
 - `ENTITLEMENT_FREE_YOUTUBE_DAILY` env var (default: 1) — FREE tier YouTube daily limit
 - `entitlement.timeouts.check-ms` (default: 500) — timeout for Firestore profile load (read)
 - `entitlement.timeouts.increment-ms` (default: 1000) — timeout for quota `checkAndIncrement` and `deductCredit` (both are Firestore write transactions)
+- `entitlement.timeouts.billing-ms` (`ENTITLEMENT_BILLING_TIMEOUT_MS`, default: 3000) — timeout for the recipe-save billing transactions (reserve, settle); a reserve timeout refuses the save with 503
+- `entitlement.timeouts.join-wait-ms` (`ENTITLEMENT_BILLING_JOIN_WAIT_MS`, default: 60000) and `join-poll-ms` (default: 1000) — a save for a page whose reservation is open polls it until it settles or expires, then starts over from reserve; still open after the wait → 503, nothing written
 - Startup validation: all `UserTier × Operation` pairs must be present; missing entry fails startup
-- **Timeout asymmetry**: `checkAndIncrement` timeout → `CIRCUIT_OPEN` (fail-open, request **allowed**); `deductCredit` timeout → `OptionalInt.empty()` (fail-safe, treated as no credits, falls through to `DENIED_QUOTA`)
-- **Fail-open on timeout (`CIRCUIT_OPEN`)**: If Firestore exceeds `increment-ms` on a quota check, the request is **allowed** (not rejected). `X-Quota-Outcome: CIRCUIT_OPEN` appears in the response. Quota DB unavailability does not degrade API availability.
-- **HTTP 429**: FREE-tier users exceeding quota receive 429 with `QuotaErrorResponse` body and `Retry-After` header
-- **Response headers**: `X-Quota-Outcome`, `X-Quota-Remaining`, `X-Credits-Remaining` (absent for paid), `X-Quota-Resets-At` added to all `@CheckEntitlement`-gated responses
+- **Timeout asymmetry (aspect path only)**: `checkAndIncrement` timeout → `CIRCUIT_OPEN` (fail-open, request **allowed**); `deductCredit` timeout → `OptionalInt.empty()` (fail-safe, treated as no credits, falls through to `DENIED_QUOTA`). Recipe saves never fail open.
+- **HTTP 429**: FREE-tier users exceeding quota receive 429 with `QuotaErrorResponse` body and `Retry-After` header; for recipe saves `resetsAt` is the next daily reset while monthly quota remains, otherwise the monthly reset
+- **Response headers**: `X-Quota-Outcome`, `X-Quota-Remaining`, `X-Credits-Remaining` (absent for paid and free-quota saves), `X-Quota-Resets-At` added to billed recipe saves and `@CheckEntitlement`-gated responses
 - **Tier claim fast-path**: JWT `tier` claim extracted by `FirebaseAuthFilter` → skips Firestore profile read for paid users
 
 ### Recipe Store Configuration

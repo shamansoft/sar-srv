@@ -55,7 +55,7 @@ class DropboxPageLookupTest {
                 .andExpect(jsonPath("$.limit").value(2000))
                 .andRespond(withSuccess("""
                         {"entries":[
-                          {".tag":"file","id":"id:1","name":"apple-pie--0123456789.yaml","path_display":"/Sub/apple-pie--0123456789.yaml"},
+                          {".tag":"file","id":"id:1","name":"apple-pie--0123456789.yaml","path_display":"/Sub/apple-pie--0123456789.yaml","server_modified":"2026-12-01T10:00:00Z"},
                           {".tag":"file","id":"id:2","name":"apple-pie.yaml","path_display":"/Sub/apple-pie.yaml"},
                           {".tag":"file","id":"id:3","name":"tart--9999999999.yaml","path_display":"/Sub/tart--9999999999.yaml"},
                           {".tag":"folder","id":"id:4","name":"x--0123456789.yaml","path_display":"/Sub/x--0123456789.yaml"}],
@@ -71,8 +71,9 @@ class DropboxPageLookupTest {
         var files = provider.findRecipeFilesByPage("token", "/Sub", KEY);
 
         assertThat(files).containsExactly(
-                new StorageProvider.SourceFile("id:1", "apple-pie--0123456789.yaml", 1),
-                new StorageProvider.SourceFile("id:5", "tart--0123456789-2.yaml", 2));
+                new StorageProvider.SourceFile("id:1", "apple-pie--0123456789.yaml", 1, "https://www.dropbox.com/home",
+                        java.time.Instant.parse("2026-12-01T10:00:00Z")),
+                new StorageProvider.SourceFile("id:5", "tart--0123456789-2.yaml", 2, "https://www.dropbox.com/home", null));
         server.verify();
     }
 
@@ -100,45 +101,53 @@ class DropboxPageLookupTest {
     }
 
     @Test
-    void reSavingARecipeWithAnExistingTitleOnlyFileOverwritesThatFile() {
+    void newFilesAlwaysGetThePageSuffixWithoutALookup() {
         when(transliterator.toAsciiKebab("Apple Pie")).thenReturn("apple-pie");
-        expectMetadata("/Sub/apple-pie--0123456789.yaml", false);
-        expectMetadata("/Sub/apple-pie.yaml", true);
 
         assertThat(provider.resolveFileName("token", "/Sub", "Apple Pie", new StorageProvider.SourceTag(KEY, 1)))
-                .isEqualTo("apple-pie.yaml");
-        server.verify();
-    }
-
-    @Test
-    void aGenuinelyNewRecipeGetsThePageSuffix() {
-        when(transliterator.toAsciiKebab("Apple Pie")).thenReturn("apple-pie");
-        expectMetadata("/apple-pie--0123456789-2.yaml", false);
-        expectMetadata("/apple-pie.yaml", false);
-
+                .isEqualTo("apple-pie--0123456789.yaml");
         assertThat(provider.resolveFileName("token", "", "Apple Pie", new StorageProvider.SourceTag(KEY, 2)))
                 .isEqualTo("apple-pie--0123456789-2.yaml");
         server.verify();
     }
 
     @Test
-    void thePagesOwnSuffixedFileWinsOverATitleOnlyFile() {
+    void findsATitleOnlyFile() {
         when(transliterator.toAsciiKebab("Apple Pie")).thenReturn("apple-pie");
-        expectMetadata("/Sub/apple-pie--0123456789.yaml", true);
+        expectMetadata("/Sub/apple-pie.yaml", true);
 
-        assertThat(provider.resolveFileName("token", "/Sub", "Apple Pie", new StorageProvider.SourceTag(KEY, 1)))
-                .isEqualTo("apple-pie--0123456789.yaml");
+        assertThat(provider.findTitleOnlyRecipeFile("token", "/Sub", "Apple Pie"))
+                .contains(new StorageProvider.SourceFile("id:1", "x", 0, "https://www.dropbox.com/home", null));
         server.verify();
     }
 
     @Test
-    void aFailedLookupFailsTheSaveInsteadOfPickingAnotherFile() {
+    void aMissingTitleOnlyFileIsEmpty() {
+        when(transliterator.toAsciiKebab("Apple Pie")).thenReturn("apple-pie");
+        expectMetadata("/apple-pie.yaml", false);
+
+        assertThat(provider.findTitleOnlyRecipeFile("token", "", "Apple Pie")).isEmpty();
+        server.verify();
+    }
+
+    @Test
+    void aFailedTitleOnlyLookupFailsInsteadOfGuessing() {
         when(transliterator.toAsciiKebab("Apple Pie")).thenReturn("apple-pie");
         server.expect(requestTo(METADATA)).andRespond(withServerError());
 
-        assertThatThrownBy(() -> provider.resolveFileName("token", "/Sub", "Apple Pie",
-                new StorageProvider.SourceTag(KEY, 1)))
+        assertThatThrownBy(() -> provider.findTitleOnlyRecipeFile("token", "/Sub", "Apple Pie"))
                 .isInstanceOf(RuntimeException.class);
+        server.verify();
+    }
+
+    @Test
+    void deletesATitleOnlyFileById() {
+        server.expect(requestTo("https://api.dropboxapi.com/2/files/delete_v2"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(jsonPath("$.path").value("id:1"))
+                .andRespond(withSuccess("{\"metadata\":{}}", MediaType.APPLICATION_JSON));
+
+        provider.deleteTitleOnlyRecipeFile("token", new StorageProvider.SourceFile("id:1", "apple-pie.yaml", 0, "u", null));
         server.verify();
     }
 }

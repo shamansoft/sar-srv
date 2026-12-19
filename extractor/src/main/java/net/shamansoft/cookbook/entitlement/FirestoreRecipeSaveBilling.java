@@ -54,7 +54,8 @@ public class FirestoreRecipeSaveBilling {
     /**
      * Reserves funding for one page. Tier must be resolved by the server. ACQUIRED and TAKEOVER give the
      * caller the returned operation ID and the right to run the save; JOIN means another request for the
-     * same page holds an open reservation, and nothing is charged.
+     * same page holds an open reservation, and nothing is charged: the caller must not save, but wait for
+     * that reservation to settle or expire and reserve again.
      */
     public ApiFuture<Authorization> reserve(String userId, String pageKey,
                                             UserTier tier, long dailyLimit, long monthlyLimit) {
@@ -69,40 +70,51 @@ public class FirestoreRecipeSaveBilling {
 
         return firestore.runTransaction(tx -> {
             DocumentSnapshot existing = tx.get(save).get();
+            boolean free = tier == UserTier.FREE;
+            DocumentReference day = dayWindow(userId, periods);
+            DocumentReference month = monthWindow(userId, periods);
+            // A FREE caller reads both windows and the balance up front, so every disposition can report the
+            // quota left; all reads precede the writes below.
+            long dayUsed = free ? readCount(tx.get(day).get(), COUNT) : 0;
+            long monthUsed = free ? readCount(tx.get(month).get(), COUNT) : 0;
+            long balance = free ? readCount(tx.get(account).get(), BALANCE) : 0;
             if (existing.exists()) {
                 Reservation open = readReservation(existing);
+                RecipeSaveQuota unchanged = free
+                        ? new RecipeSaveQuota(dailyLimit, dayUsed, monthlyLimit, monthUsed, balance) : null;
                 if (open.expiresAt().isAfter(now)) {
-                    return new Authorization(Disposition.JOIN, open, null);
+                    return authorization(Disposition.JOIN, open, unchanged, periods);
                 }
                 // The previous holder is presumed gone: keep its funding, fence it out with a new operation ID.
                 Reservation taken = new Reservation(open.funding(), State.RESERVED, UUID.randomUUID(),
                         open.authorizedAt(), now.plus(RESERVATION_TTL));
                 tx.update(save, "opId", taken.opId().toString(), "expiresAt", timestamp(taken.expiresAt()));
-                return new Authorization(Disposition.TAKEOVER, taken, null);
+                return authorization(Disposition.TAKEOVER, taken, unchanged, periods);
             }
 
             Funding funding = Funding.UNLIMITED;
+            RecipeSaveQuota after = null;
             String dayKey = null;
             String monthKey = null;
-            if (tier == UserTier.FREE) {
-                DocumentReference day = dayWindow(userId, periods);
-                DocumentReference month = monthWindow(userId, periods);
-                long dayUsed = readCount(tx.get(day).get(), COUNT);
-                long monthUsed = readCount(tx.get(month).get(), COUNT);
-                var freeQuota = new RecipeSaveQuota(dailyLimit, dayUsed, monthlyLimit, monthUsed, 0);
-                if (freeQuota.funding() == RecipeSaveQuota.Funding.FREE) {
-                    dayKey = DAY_KEY.format(periods.dayStartsAt());
-                    monthKey = MONTH_KEY.format(periods.monthStartsAt());
-                    writeWindow(tx, day, userId, dayKey, dayUsed + 1, dailyLimit, periods.dayResetsAt());
-                    writeWindow(tx, month, userId, monthKey, monthUsed + 1, monthlyLimit, periods.monthResetsAt());
-                    funding = Funding.FREE;
-                } else {
-                    long balance = readCount(tx.get(account).get(), BALANCE);
-                    if (balance == 0) {
-                        return new Authorization(Disposition.DENIED, null, freeQuota.nextResetAt(periods));
+            if (free) {
+                var freeQuota = new RecipeSaveQuota(dailyLimit, dayUsed, monthlyLimit, monthUsed, balance);
+                switch (freeQuota.funding()) {
+                    case FREE -> {
+                        dayKey = DAY_KEY.format(periods.dayStartsAt());
+                        monthKey = MONTH_KEY.format(periods.monthStartsAt());
+                        writeWindow(tx, day, userId, dayKey, dayUsed + 1, dailyLimit, periods.dayResetsAt());
+                        writeWindow(tx, month, userId, monthKey, monthUsed + 1, monthlyLimit, periods.monthResetsAt());
+                        funding = Funding.FREE;
+                        after = new RecipeSaveQuota(dailyLimit, dayUsed + 1, monthlyLimit, monthUsed + 1, balance);
                     }
-                    tx.update(account, BALANCE, balance - 1);
-                    funding = Funding.PURCHASED;
+                    case PURCHASED -> {
+                        tx.update(account, BALANCE, balance - 1);
+                        funding = Funding.PURCHASED;
+                        after = new RecipeSaveQuota(dailyLimit, dayUsed, monthlyLimit, monthUsed, balance - 1);
+                    }
+                    case DENIED -> {
+                        return authorization(Disposition.DENIED, null, freeQuota, periods);
+                    }
                 }
             }
 
@@ -119,8 +131,26 @@ public class FirestoreRecipeSaveBilling {
                 doc.put(MONTH_WINDOW, monthKey);
             }
             tx.create(save, doc);
-            return new Authorization(Disposition.ACQUIRED, reservation, null);
+            return authorization(Disposition.ACQUIRED, reservation, after, periods);
         });
+    }
+
+    private static Authorization authorization(Disposition disposition, Reservation reservation,
+                                               RecipeSaveQuota quota, UtcQuotaPeriods periods) {
+        return new Authorization(disposition, reservation, quota == null ? null : quota.nextResetAt(periods), quota);
+    }
+
+    /**
+     * The open reservation for this page, if any (expired ones included). Used by a request that found the
+     * page reserved to wait for the holder to settle.
+     */
+    public ApiFuture<java.util.Optional<Reservation>> findReservation(String userId, String pageKey) {
+        DocumentReference save = save(account(userId), pageKey);
+        return com.google.api.core.ApiFutures.transform(save.get(),
+                snapshot -> snapshot.exists()
+                        ? java.util.Optional.of(readReservation(snapshot))
+                        : java.util.Optional.<Reservation>empty(),
+                com.google.common.util.concurrent.MoreExecutors.directExecutor());
     }
 
     /**
@@ -278,7 +308,13 @@ public class FirestoreRecipeSaveBilling {
         return Timestamp.ofTimeSecondsAndNanos(instant.getEpochSecond(), instant.getNano());
     }
 
-    public record Authorization(Disposition disposition, Reservation reservation, Instant nextResetAt) { }
+    /**
+     * @param nextResetAt the next daily reset while monthly free quota remains, else the monthly reset
+     *                    (null for paid tiers)
+     * @param quota       the FREE caller's quota after this call (null for paid tiers)
+     */
+    public record Authorization(Disposition disposition, Reservation reservation, Instant nextResetAt,
+                                RecipeSaveQuota quota) { }
 
     public record Reservation(Funding funding, State state, UUID opId, Instant authorizedAt, Instant expiresAt) { }
 

@@ -144,10 +144,11 @@ class GoogleDrivePageTagTest {
                     String q = URLDecoder.decode(request.getURI().getRawQuery(), StandardCharsets.UTF_8);
                     assertThat(request.getURI().getPath()).isEqualTo("/files");
                     assertThat(q).contains("q=" + query).doesNotContain("pageToken");
+                    assertThat(q).contains("fields=files(id,name,appProperties,modifiedTime),nextPageToken");
                 })
                 .andExpect(method(HttpMethod.GET))
                 .andRespond(withSuccess("""
-                        {"files":[{"id":"f1","name":"pie.yaml","appProperties":{"sarPageKey":"%s","sarOutput":"1"}}],
+                        {"files":[{"id":"f1","name":"pie.yaml","modifiedTime":"2026-12-01T10:00:00.000Z","appProperties":{"sarPageKey":"%s","sarOutput":"1"}}],
                          "nextPageToken":"p2"}""".formatted(KEY), MediaType.APPLICATION_JSON));
         drive.expect(request -> assertThat(URLDecoder.decode(request.getURI().getRawQuery(), StandardCharsets.UTF_8))
                         .contains("q=" + query).contains("pageToken=p2"))
@@ -159,6 +160,7 @@ class GoogleDrivePageTagTest {
 
         assertThat(files).extracting(GoogleDrive.TaggedFile::id).containsExactly("f1", "f2");
         assertThat(files.get(1).appProperties()).containsEntry("sarOutput", "2");
+        assertThat(files.get(0).modifiedTime()).isEqualTo("2026-12-01T10:00:00.000Z");
         drive.verify();
     }
 

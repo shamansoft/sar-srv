@@ -13,8 +13,6 @@ import net.shamansoft.cookbook.dto.RecipeResponse;
 import net.shamansoft.cookbook.dto.RecipeUpdateRequest;
 import net.shamansoft.cookbook.dto.Request;
 import net.shamansoft.cookbook.dto.UrlRecipeRequest;
-import net.shamansoft.cookbook.entitlement.CheckEntitlement;
-import net.shamansoft.cookbook.entitlement.Operation;
 import net.shamansoft.cookbook.service.RecipeService;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
@@ -174,6 +172,9 @@ public class RecipeController {
      * 3. Backend uses storage provider to save recipe
      * <p>
      * No OAuth tokens in headers - all managed server-side!
+     * <p>
+     * Billing: the three recipe-creation POSTs are charged per page by {@code PageSaveBilling} inside
+     * {@code RecipeService} (429 when quota and credits are exhausted, 503 when billing is unavailable).
      */
     @PostMapping(
             consumes = "application/json",
@@ -184,7 +185,6 @@ public class RecipeController {
             exposedHeaders = "*",
             allowCredentials = "false"
     )
-    @CheckEntitlement(Operation.RECIPE_EXTRACTION)
     public RecipeResponse createRecipe(@RequestBody @Valid Request request,
                                        @RequestParam(value = "compression", required = false) Compression compression,
                                        @RequestAttribute("userId") String userId,
@@ -216,7 +216,6 @@ public class RecipeController {
             exposedHeaders = "*",
             allowCredentials = "false"
     )
-    @CheckEntitlement(Operation.RECIPE_EXTRACTION)
     public RecipeResponse createCustomRecipe(@RequestBody @Valid CustomRecipeRequest request,
                                              @RequestParam(value = "compression", required = false) Compression compression,
                                              @RequestAttribute("userId") String userId,
@@ -247,7 +246,6 @@ public class RecipeController {
             exposedHeaders = "*",
             allowCredentials = "false"
     )
-    @CheckEntitlement(Operation.RECIPE_EXTRACTION)
     public RecipeResponse createRecipeFromUrl(@RequestBody @Valid UrlRecipeRequest request,
                                               @RequestAttribute("userId") String userId,
                                               @RequestAttribute("userEmail") String userEmail)

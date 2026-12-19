@@ -97,10 +97,15 @@ class RecipeServiceUpdateTest {
     private RecipeService newService(Clock clock) {
         return new RecipeService(urlKeyService, resolver, storageService,
                 recipeStoreService, parser, new RecipeMapper(), htmlExtractor,
-                mock(Compressor.class), mock(Transformer.class), new RecipeValidationService(),
+                mock(Compressor.class), mock(Transformer.class),
                 mock(GeminiRestTransformer.class),
                 new RecipePostProcessor("1.0.0", Clock.systemUTC(), new RecipeAdjustmentService()),
-                pageFingerprintService, clock);
+                pageFingerprintService, clock,
+                TestBilling.allowAll(), saver(clock));
+    }
+
+    private RecipePageSaver saver(Clock clock) {
+        return new RecipePageSaver(parser, new RecipeValidationService(), urlKeyService, clock);
     }
 
     private String writtenYaml() {
@@ -259,7 +264,7 @@ class RecipeServiceUpdateTest {
 
     @Test
     void withExistingUserData_copiesTagsFromOverwrittenFile() {
-        Recipe result = service.withExistingUserData(extracted(),
+        Recipe result = saver(Clock.systemUTC()).withExistingUserData(extracted(),
                 Optional.of(STORED_YAML + "user_tags:\n- \"weeknight\"\n"));
 
         assertThat(result.userTags()).containsExactly("weeknight");
@@ -270,17 +275,17 @@ class RecipeServiceUpdateTest {
     void withExistingUserData_noFileMeansNoTags() {
         Recipe fromLlm = extracted().withUserTags(List.of("should-not-be-stored"));
 
-        assertThat(service.withExistingUserData(fromLlm, Optional.empty()).userTags()).isEmpty();
+        assertThat(saver(Clock.systemUTC()).withExistingUserData(fromLlm, Optional.empty()).userTags()).isEmpty();
     }
 
     @Test
     void withExistingUserData_unreadableFileMeansNoTags() {
-        assertThat(service.withExistingUserData(extracted(), Optional.of("not: [valid")).userTags()).isEmpty();
+        assertThat(saver(Clock.systemUTC()).withExistingUserData(extracted(), Optional.of("not: [valid")).userTags()).isEmpty();
     }
 
     @Test
     void withExistingUserData_copiesNoteFromOverwrittenFile() {
-        Recipe result = service.withExistingUserData(extracted(),
+        Recipe result = saver(Clock.systemUTC()).withExistingUserData(extracted(),
                 Optional.of(STORED_YAML + "user_notes: \"Less sugar\"\n"));
 
         assertThat(result.userNotes()).isEqualTo("Less sugar");
@@ -290,7 +295,7 @@ class RecipeServiceUpdateTest {
     void withExistingUserData_noFileMeansNoNote() {
         Recipe fromLlm = extracted().withUserNotes("should-not-be-stored");
 
-        assertThat(service.withExistingUserData(fromLlm, Optional.empty()).userNotes()).isEmpty();
+        assertThat(saver(Clock.systemUTC()).withExistingUserData(fromLlm, Optional.empty()).userNotes()).isEmpty();
     }
 
     @Test
@@ -330,21 +335,18 @@ class RecipeServiceUpdateTest {
     }
 
     @Test
-    void createRecipe_failedLookupOfExistingFileStillSaves() throws Exception {
+    void createRecipe_failedLookupOfExistingFileFailsWithoutOverwriting() throws Exception {
         when(urlKeyService.generateUrlKey(anyString())).thenReturn("hash");
         when(recipeStoreService.findCachedRecipes("hash"))
                 .thenReturn(Optional.of(RecipeStoreService.CachedRecipes.valid(List.of(extracted()), null, java.time.Instant.now())));
         when(provider.resolveFileName(any(), any(), eq("Pancakes"), any())).thenReturn("pancakes.yaml");
         when(provider.findRecipeYaml(TOKEN, "folder", "pancakes.yaml"))
                 .thenThrow(new IllegalStateException("drive 503"));
-        when(provider.uploadRecipeYaml(eq(TOKEN), eq("folder"), eq("pancakes.yaml"), anyString(), any()))
-                .thenReturn(new DriveService.UploadResult(FILE_ID, "https://drive/file"));
 
-        service.createRecipe(USER_ID, "https://example.com/pancakes", null, null, null);
+        assertThatThrownBy(() -> service.createRecipe(USER_ID, "https://example.com/pancakes", null, null, null))
+                .hasMessage("drive 503");
 
-        ArgumentCaptor<String> content = ArgumentCaptor.forClass(String.class);
-        verify(provider).uploadRecipeYaml(eq(TOKEN), eq("folder"), eq("pancakes.yaml"), content.capture(), any());
-        assertThat(parser.parse(content.getValue()).userTags()).isEmpty();
+        verify(provider, never()).uploadRecipeYaml(any(), any(), any(), any(), any());
     }
 
     private static final String PANCAKES_URL = "https://example.com/pancakes?utm_source=feed";

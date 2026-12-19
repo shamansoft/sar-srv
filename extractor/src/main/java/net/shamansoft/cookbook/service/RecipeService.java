@@ -9,6 +9,7 @@ import net.shamansoft.cookbook.dto.RecipeItemResult;
 import net.shamansoft.cookbook.dto.RecipeResponse;
 import net.shamansoft.cookbook.dto.RecipeUpdateRequest;
 import net.shamansoft.cookbook.dto.StorageInfo;
+import net.shamansoft.cookbook.entitlement.PageSaveBilling;
 import net.shamansoft.cookbook.exception.InvalidRecipeFormatException;
 import net.shamansoft.cookbook.exception.InvalidRecipeUpdateException;
 import net.shamansoft.cookbook.exception.RecipeNotFoundException;
@@ -17,7 +18,6 @@ import net.shamansoft.cookbook.html.HtmlExtractor;
 import net.shamansoft.cookbook.html.PageContent;
 import net.shamansoft.cookbook.service.gemini.GeminiRestTransformer;
 import net.shamansoft.recipe.model.Recipe;
-import net.shamansoft.recipe.parser.RecipeSerializeException;
 import net.shamansoft.recipe.parser.RecipeSerializer;
 import org.springframework.stereotype.Service;
 import tools.jackson.core.JacksonException;
@@ -28,8 +28,6 @@ import tools.jackson.databind.node.ObjectNode;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -60,12 +58,13 @@ public class RecipeService {
     private final HtmlExtractor htmlExtractor;
     private final Compressor compressor;
     private final Transformer transformer;  // AdaptiveCleaningTransformerService (@Primary)
-    private final RecipeValidationService validationService;
     private final GeminiRestTransformer geminiRestTransformer;
     private final RecipePostProcessor postProcessor;
     private final PageFingerprintService pageFingerprintService;
     /** Source of {@code extracted_at} for fresh extractions. */
     private final Clock clock;
+    private final PageSaveBilling pageSaveBilling;
+    private final RecipePageSaver recipePageSaver;
 
     public RecipeResponse createRecipe(String userId, String url, String sourceHtml, Compression compression, String title) throws IOException {
         String decompressed = null;
@@ -90,6 +89,10 @@ public class RecipeService {
         return extractAndStore(userId, url, title, PageSource.fetched(() -> htmlExtractor.fetchWithFallback(url), true));
     }
 
+    /**
+     * Charges the page through {@link PageSaveBilling} before any extraction, so a denied or unbillable
+     * request never calls the model. A failure before anything is written releases the reservation.
+     */
     private RecipeResponse extractAndStore(String userId, String url, String title, PageSource source) throws IOException {
         StorageInfo storage = storageService.getStorageInfo(userId);
 
@@ -99,8 +102,16 @@ public class RecipeService {
         }
 
         StorageProvider provider = storageProviderResolver.resolve(storage.type());
+        String pageKey = PageKey.forUrl(urlKeyService, url);
+        PageSaveBilling.PageSave save = pageSaveBilling.begin(userId, pageKey);
 
-        CachedExtraction extraction = createOrGetCached(url, source);
+        CachedExtraction extraction;
+        try {
+            extraction = createOrGetCached(url, source);
+        } catch (IOException | RuntimeException e) {
+            save.release();
+            throw e;
+        }
         var transformerResponse = extraction.response();
         RecipeResponse.RecipeResponseBuilder responseBuilder = RecipeResponse.builder()
                 .title(title)
@@ -108,14 +119,9 @@ public class RecipeService {
                 .isRecipe(transformerResponse.isRecipe());
 
         if (transformerResponse.isRecipe()) {
-            List<RecipeItemResult> uploadedRecipes = new ArrayList<>();
-            String pageKey = PageKey.forUrl(urlKeyService, url);
             List<Recipe> recipes = withCacheExtractedAt(transformerResponse.recipes(), extraction.extractedAt());
-            for (int i = 0; i < recipes.size(); i++) {
-                uploadedRecipes.add(uploadRecipe(provider, storage, recipes.get(i), title,
-                        new StorageProvider.SourceTag(pageKey, i + 1)));
-            }
-
+            List<RecipeItemResult> uploadedRecipes = recipePageSaver.save(
+                    save, provider, storage, pageKey, title, recipes);
             responseBuilder.recipes(uploadedRecipes);
 
             // Backward compat: populate top-level fields from the first recipe
@@ -127,12 +133,16 @@ public class RecipeService {
                         .driveFileUrl(first.driveFileUrl());
             }
         } else {
+            save.release();
             log.info("Content is not a recipe. Skipping storage - URL: {}", url);
         }
 
         return responseBuilder.build();
     }
 
+    /**
+     * The page key of a custom recipe is the submitted (decompressed) text, even when a URL is given.
+     */
     public RecipeResponse createRecipeFromDescription(String userId, String description, String title, String url, Compression compression) throws IOException {
         StorageInfo storage = storageService.getStorageInfo(userId);
 
@@ -144,13 +154,17 @@ public class RecipeService {
         StorageProvider provider = storageProviderResolver.resolve(storage.type());
 
         String plainDescription = decompressContent(description, compression);
+        String pageKey = PageKey.forContent(plainDescription);
+        PageSaveBilling.PageSave save = pageSaveBilling.begin(userId, pageKey);
 
-        List<RecipeItemResult> uploadedRecipes = new ArrayList<>();
-        List<Recipe> recipes = structureDescription(plainDescription, url);
-        for (int i = 0; i < recipes.size(); i++) {
-            uploadedRecipes.add(uploadRecipe(provider, storage, recipes.get(i), title,
-                    new StorageProvider.SourceTag(PageKey.forContent(plainDescription), i + 1)));
+        List<Recipe> recipes;
+        try {
+            recipes = structureDescription(plainDescription, url);
+        } catch (RuntimeException e) {
+            save.release();
+            throw e;
         }
+        List<RecipeItemResult> uploadedRecipes = recipePageSaver.save(save, provider, storage, pageKey, title, recipes);
 
         RecipeResponse.RecipeResponseBuilder responseBuilder = RecipeResponse.builder()
                 .title(title)
@@ -170,78 +184,6 @@ public class RecipeService {
     }
 
     /**
-     * Writes an extracted recipe to the user's folder, stamped with {@code extracted_at} and
-     * {@code source_hash} and tagged with the page output it came from. Saving a recipe with the same file
-     * name overwrites the existing file. That file's {@code date_created} replaces the extraction date, and
-     * the user's own data in it ({@code user_tags}, {@code user_notes}), which extraction never sets, is
-     * carried over.
-     */
-    private RecipeItemResult uploadRecipe(StorageProvider provider, StorageInfo storage, Recipe recipe, String title,
-                                          StorageProvider.SourceTag source) {
-        String recipeTitle = recipe.metadata() != null && recipe.metadata().title() != null
-                ? recipe.metadata().title() : title;
-        String fileName = provider.resolveFileName(storage.accessToken(), storage.folderId(), recipeTitle, source);
-        Recipe toStore = withExistingUserData(withExtractionFacts(recipe), findExistingYaml(provider, storage, fileName));
-        String yamlContent = convertRecipeToYaml(toStore);
-        DriveService.UploadResult uploadResult = provider.uploadRecipeYaml(
-                storage.accessToken(), storage.folderId(), fileName, yamlContent, source);
-        return new RecipeItemResult(recipeTitle, uploadResult.fileId(), uploadResult.fileUrl());
-    }
-
-    /**
-     * Looks up the file a save is about to overwrite. A failed lookup must never block the save, so any error
-     * is logged and treated as "no existing file" (the user's data in it is then not carried over).
-     */
-    private Optional<String> findExistingYaml(StorageProvider provider, StorageInfo storage, String fileName) {
-        try {
-            return provider.findRecipeYaml(storage.accessToken(), storage.folderId(), fileName);
-        } catch (RuntimeException e) {
-            log.warn("Could not read the existing recipe file; saving without carrying over user data: {}",
-                    e.getMessage());
-            return Optional.empty();
-        }
-    }
-
-    /**
-     * Sets {@code extracted_at} (kept when the recipe already carries one, e.g. from a cache hit; otherwise
-     * now) and {@code source_hash}.
-     */
-    Recipe withExtractionFacts(Recipe recipe) {
-        if (recipe.metadata() == null) {
-            return recipe;
-        }
-        Instant extractedAt = recipe.metadata().extractedAt() != null
-                ? recipe.metadata().extractedAt() : clock.instant();
-        return recipe.withMetadata(recipe.metadata().withExtraction(
-                extractedAt.truncatedTo(ChronoUnit.SECONDS), RecipeSourceHash.of(recipe)));
-    }
-
-    /**
-     * Copies the existing file's {@code date_created} and the user's data from the file being overwritten
-     * (if any) onto a freshly extracted recipe.
-     */
-    Recipe withExistingUserData(Recipe extracted, Optional<String> existingYaml) {
-        List<String> userTags = List.of();
-        String userNotes = "";
-        Recipe result = extracted;
-        if (existingYaml.isPresent()) {
-            try {
-                Recipe existing = recipeParser.parse(existingYaml.get());
-                userTags = existing.userTags();
-                userNotes = existing.userNotes();
-                if (existing.metadata() != null && existing.metadata().dateCreated() != null
-                        && extracted.metadata() != null) {
-                    result = extracted.withMetadata(
-                            extracted.metadata().withDateCreated(existing.metadata().dateCreated()));
-                }
-            } catch (InvalidRecipeFormatException e) {
-                log.warn("Existing recipe file is not a valid recipe; nothing to carry over: {}", e.getMessage());
-            }
-        }
-        return result.withUserTags(userTags).withUserNotes(userNotes);
-    }
-
-    /**
      * Structures a free-text recipe with the model and post-processes it like HTML extraction: ingredient and
      * time cleanup, server-side date, schema/recipe version and source. Shared by {@code POST /v1/recipes/custom}
      * and the local debug endpoint.
@@ -258,11 +200,13 @@ public class RecipeService {
      * and cached not-a-recipe verdicts:
      * <ul>
      *   <li>Page content provided (HTML from the extension): reuse the entry only when its page fingerprint equals
-     *       the provided page's fingerprint.</li>
+     *       the provided page's fingerprint and its extraction is less than three calendar months old (UTC).</li>
      *   <li>No page content provided: reuse the entry while its extraction is less than three calendar months old
-     *       (UTC). Otherwise load the page and compare fingerprints as above.</li>
+     *       (UTC). Otherwise load the page and extract again.</li>
      * </ul>
-     * A reused entry keeps its {@code extractedAt}; checking the page never changes it.
+     * A reused entry keeps its {@code extractedAt}; checking the page never changes it. An older entry is never
+     * reused on a match alone: a re-save of it is charged, and writing its old time back would charge every later
+     * re-save too.
      * <p>
      * A stale entry is also returned unchanged, with nothing written, when the refresh fails (the page load, the
      * fingerprint or the extraction throws), or when a valid entry would be replaced by a not-a-recipe verdict from
@@ -280,12 +224,12 @@ public class RecipeService {
             try {
                 PageContent page = source.load();
                 String fingerprint = pageFingerprintService.fingerprint(page);
-                if (hit.matches(fingerprint)) {
+                if (hit.matches(fingerprint) && hit.isFresh(clock)) {
                     log.debug("Cache HIT (page fingerprint matches) for URL key: {}", urlKey);
                     return CachedExtraction.fromCache(hit);
                 }
                 log.info("Cache entry is stale ({}) - re-extracting URL: {}",
-                        hit.pageFingerprint() == null ? "no page fingerprint" : "page fingerprint changed", url);
+                        !hit.matches(fingerprint) ? "page fingerprint missing or changed" : "three months old or older", url);
                 return refresh(url, urlKey, hit, source, page, fingerprint);
             } catch (IOException | RuntimeException e) {
                 // A failed refresh must not lose the cached extraction; the entry stays as it was
@@ -532,16 +476,6 @@ public class RecipeService {
         if (content == null || content.isBlank()) return content;
         if (compression != Compression.BASE64_GZIP) return content;
         return compressor.decompress(content);
-    }
-
-    private String convertRecipeToYaml(Recipe recipe) {
-        try {
-            return validationService.toYaml(recipe);
-        } catch (RecipeSerializeException e) {
-            log.error("Failed to serialize Recipe to YAML - Title: {}",
-                    recipe.metadata() != null ? recipe.metadata().title() : "N/A", e);
-            throw new RuntimeException("Failed to convert recipe to YAML for storage", e);
-        }
     }
 
     /** Loads page content when the cache cannot answer without it. */

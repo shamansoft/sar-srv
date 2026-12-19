@@ -55,28 +55,33 @@ public class DropboxStorageProvider implements StorageProvider {
     }
 
     /**
-     * Overwrites the page's own file if it exists, otherwise an existing file with the title-only name
-     * saved before page suffixes (so existing users' files keep their names), otherwise names a new file
-     * with {@link #generateFileName(String, SourceTag)}. A lookup that fails for another reason than "not
-     * found" fails the save: picking a different file while the existing one is unknown would create a duplicate.
+     * Always the page-suffixed name: existing files of the page are found and updated by the caller, and
+     * a title-only file is renamed to this name only when it belongs to the page.
      */
     @Override
     public String resolveFileName(String accessToken, String folderId, String title, SourceTag source) {
-        String paged = generateFileName(title, source);
-        String titleOnly = generateFileName(title);
-        if (exists(accessToken, joinPath(folderId, paged))) {
-            return paged;
-        }
-        return exists(accessToken, joinPath(folderId, titleOnly)) ? titleOnly : paged;
+        return generateFileName(title, source);
     }
 
-    private boolean exists(String accessToken, String path) {
+    /**
+     * The {@code <title>.yaml} file written before page suffixes, if it exists. A lookup error other than
+     * "not found" propagates, so the save fails instead of guessing.
+     */
+    @Override
+    public Optional<SourceFile> findTitleOnlyRecipeFile(String accessToken, String folderId, String title) {
+        String path = joinPath(folderId, generateFileName(title));
         try {
-            dropboxClient.getMetadata(path, accessToken);
-            return true;
+            DropboxClient.FileEntry e = dropboxClient.getMetadata(path, accessToken);
+            return Optional.of(new SourceFile(e.id(), e.name(), 0,
+                    webUrl(e.pathDisplay() != null ? e.pathDisplay() : path), SourceFile.parseTime(e.serverModified())));
         } catch (ClientException notFound) {
-            return false;
+            return Optional.empty();
         }
+    }
+
+    @Override
+    public void deleteTitleOnlyRecipeFile(String accessToken, SourceFile file) {
+        dropboxClient.delete(fileRef(file.id()), accessToken);
     }
 
     /**
@@ -151,7 +156,9 @@ public class DropboxStorageProvider implements StorageProvider {
             for (DropboxClient.FileEntry file : page.files()) {
                 Matcher m = file.name() == null ? null : name.matcher(file.name());
                 if (m != null && m.matches()) {
-                    found.add(new SourceFile(file.id(), file.name(), m.group(1) == null ? 1 : Integer.parseInt(m.group(1))));
+                    found.add(new SourceFile(file.id(), file.name(), m.group(1) == null ? 1 : Integer.parseInt(m.group(1)),
+                            webUrl(file.pathDisplay() != null ? file.pathDisplay() : joinPath(folderId, file.name())),
+                            SourceFile.parseTime(file.serverModified())));
                 }
             }
             if (!page.hasMore()) {

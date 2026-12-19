@@ -67,9 +67,10 @@ class RecipeServiceTest {
         Compressor compressor = mock(Compressor.class);
         GeminiRestTransformer geminiRestTransformer = mock(GeminiRestTransformer.class);
         RecipeService svc = new RecipeService(urlKeyService, storageProviderResolver, storageService, recipeStoreService,
-                recipeParser, recipeMapper, htmlExtractor, compressor, transformer, validationService, geminiRestTransformer,
+                recipeParser, recipeMapper, htmlExtractor, compressor, transformer, geminiRestTransformer,
                 new RecipePostProcessor("1.0.0", java.time.Clock.systemUTC(), new RecipeAdjustmentService()),
-                org.mockito.Mockito.mock(PageFingerprintService.class), java.time.Clock.systemUTC());
+                org.mockito.Mockito.mock(PageFingerprintService.class), java.time.Clock.systemUTC(),
+                TestBilling.allowAll(), new RecipePageSaver(recipeParser, validationService, urlKeyService, java.time.Clock.systemUTC()));
 
         // Act
         var resp = svc.createRecipe("user1", "http://u", "rawHtml", null, "My Title");
@@ -102,9 +103,10 @@ class RecipeServiceTest {
         Compressor compressor = mock(Compressor.class);
         GeminiRestTransformer geminiRestTransformer = mock(GeminiRestTransformer.class);
         RecipeService svc = new RecipeService(urlKeyService, storageProviderResolver, storageService, recipeStoreService,
-                recipeParser, recipeMapper, htmlExtractor, compressor, transformer, validationService, geminiRestTransformer,
+                recipeParser, recipeMapper, htmlExtractor, compressor, transformer, geminiRestTransformer,
                 new RecipePostProcessor("1.0.0", java.time.Clock.systemUTC(), new RecipeAdjustmentService()),
-                org.mockito.Mockito.mock(PageFingerprintService.class), java.time.Clock.systemUTC());
+                org.mockito.Mockito.mock(PageFingerprintService.class), java.time.Clock.systemUTC(),
+                TestBilling.allowAll(), new RecipePageSaver(recipeParser, validationService, urlKeyService, java.time.Clock.systemUTC()));
 
         try {
             svc.createRecipe("user1", "http://u", "rawHtml", null, "title");

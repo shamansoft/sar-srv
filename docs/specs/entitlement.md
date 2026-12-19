@@ -4,6 +4,14 @@ _Canonical reference for the entitlement/quota system. Verified against code in 
 
 Per-user quota enforcement for the FREE tier. Backed by Firestore, enforced via AOP, with a credits fallback and fail-open on timeout.
 
+> **Recipe saves changed (December 16, 2026).** `POST /v1/recipes`, `/v1/recipes/url` and `/v1/recipes/custom` no longer
+> use the AOP check described below. They are billed per page by `PageSaveBilling` and `FirestoreRecipeSaveBilling`:
+> FREE limits are 2 a day and 10 a month, purchased credits cover overflow, and FREE billing fails closed with 503.
+> PRO and ENTERPRISE skip billing. The 429 response is unchanged. The design of record is
+> [the payments plan](../plans/20261204-payments-entitlements-and-recipe-credits.md). No endpoint on `main` uses the AOP
+> path below any more; it is kept for `YOUTUBE_EXTRACTION` on the unmerged `youtube-prompt` branch (see Annotation
+> Placement).
+
 **Related:**
 - [RFC: Entitlement Service](../rfc/entitlement.md) — design rationale, alternatives, review history (background only; this spec is authoritative for current behavior).
 - [Creating an Admin User](../create-admin-instructions.md) — how to grant `admin:true` and call `PUT /v1/admin/users/{userId}/tier` to change a user's tier.
@@ -55,12 +63,12 @@ HTTP Request
 
 ## Annotation Placement
 
-`@CheckEntitlement` is on **controller** methods, not service methods:
-- `RecipeController.createRecipe()` — `POST /v1/recipes`
-- `RecipeController.createCustomRecipe()` — `POST /v1/recipes/custom`
-- `RecipeController.createRecipeFromUrl()` — `POST /v1/recipes/url`
+No endpoint on `main` carries `@CheckEntitlement` any more. The three recipe-creation POSTs (`POST /v1/recipes`,
+`/v1/recipes/custom`, `/v1/recipes/url`) are billed per page by `PageSaveBilling` inside `RecipeService`. The aspect,
+`EntitlementService.check` and the `quota_windows` daily check remain for an operation that annotates a controller
+method; the only such use, `YOUTUBE_EXTRACTION`, is on the unmerged `youtube-prompt` branch.
 
-This prevents AOP bypass when the service is called internally (e.g., from tests or future internal callers).
+When used, `@CheckEntitlement` goes on **controller** methods, not service methods, so the AOP proxy is always entered.
 
 ---
 
@@ -72,7 +80,8 @@ This prevents AOP bypass when the service is called internally (e.g., from tests
 | `ALLOWED_FREE_QUOTA` | FREE tier within daily quota | `true` |
 | `ALLOWED_CREDIT` | FREE tier quota exhausted, credit deducted | `true` |
 | `DENIED_QUOTA` | FREE tier quota exhausted, no credits | `false` → HTTP 429 |
-| `CIRCUIT_OPEN` | Firestore timed out — fail-open, request allowed | `true` |
+| `CIRCUIT_OPEN` | Firestore timed out — fail-open, request allowed (aspect path only) | `true` |
+| `BILLING_UNAVAILABLE` | Recipe save refused with 503: billing reserve or the wait for another save of the page failed or timed out. Metric only (`entitlement.check{operation=RECIPE_EXTRACTION}`), never a header | `false` → HTTP 503 |
 
 ---
 
@@ -128,25 +137,31 @@ entitlement:
   plans:
     FREE:
       RECIPE_EXTRACTION:
-        daily: ${ENTITLEMENT_FREE_RECIPE_DAILY:5}
+        daily: ${ENTITLEMENT_FREE_RECIPE_DAILY:2}
+        monthly: ${ENTITLEMENT_FREE_RECIPE_MONTHLY:10}
       YOUTUBE_EXTRACTION:
         daily: ${ENTITLEMENT_FREE_YOUTUBE_DAILY:1}
     PRO:
       RECIPE_EXTRACTION:
         daily: -1   # unlimited
+        monthly: -1   # unlimited
       YOUTUBE_EXTRACTION:
         daily: -1
     ENTERPRISE:
       RECIPE_EXTRACTION:
         daily: -1
+        monthly: -1
       YOUTUBE_EXTRACTION:
         daily: -1
   timeouts:
     check-ms: 500      # profile load (read)
     increment-ms: 1000 # checkAndIncrement + deductCredit (write transactions)
+    billing-ms: ${ENTITLEMENT_BILLING_TIMEOUT_MS:3000}  # recipe-save billing reserve + settle; timeout → 503
+    join-wait-ms: ${ENTITLEMENT_BILLING_JOIN_WAIT_MS:60000}  # wait for another save of the same page; then 503
+    join-poll-ms: 1000
 ```
 
-**Startup validation:** `EntitlementPlanConfig` asserts every `UserTier × Operation` pair has an explicit entry. Missing config throws `IllegalStateException` at startup — silent zero-quota bugs are surfaced immediately.
+**Startup validation:** `EntitlementPlanConfig` asserts every `UserTier × Operation` pair has an explicit entry. Missing config throws `IllegalStateException` at startup — silent zero-quota bugs are surfaced immediately. `RECIPE_EXTRACTION` also needs `monthly`, and the FREE recipe daily and monthly limits must be nonnegative: -1 = unlimited is for PRO/ENTERPRISE only.
 
 ---
 

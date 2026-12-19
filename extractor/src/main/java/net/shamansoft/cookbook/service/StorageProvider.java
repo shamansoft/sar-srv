@@ -3,6 +3,7 @@ package net.shamansoft.cookbook.service;
 import net.shamansoft.cookbook.client.GoogleDrive;
 import net.shamansoft.cookbook.dto.StorageType;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -15,8 +16,8 @@ public interface StorageProvider {
     StorageType type();
 
     /**
-     * Name of the file a save of this page output writes: an existing file to overwrite, or the name for a
-     * new file.
+     * Name for a new recipe file saved from this page output. Google Drive uses the title (and still
+     * overwrites a same-named file, as before page tags); Dropbox adds the page-key suffix.
      */
     String resolveFileName(String accessToken, String folderId, String title, SourceTag source);
 
@@ -38,10 +39,25 @@ public interface StorageProvider {
     /**
      * Recipe files in the folder that were saved from the page with this key. Google Drive matches the
      * {@code sarPageKey} app property; Dropbox lists the folder and matches the page-key suffix in file
-     * names. Neither uses full-text search. Files saved before page tagging are not found; on Drive a
-     * re-save adds the tag, but a Dropbox file keeps its title-only name and stays unmatched.
+     * names. Neither uses full-text search. Files saved before page tagging are not found: on Drive a
+     * re-save by name adds the tag, and on Dropbox a re-save renames a title-only file of the same source
+     * (see {@link #findTitleOnlyRecipeFile}).
      */
     List<SourceFile> findRecipeFilesByPage(String accessToken, String folderId, String pageKey);
+
+    /**
+     * A recipe file saved before page tagging under the title-only name ({@code <title>.yaml}), if the
+     * provider names files that way and one exists. Only Dropbox does; the caller decides whether the file
+     * belongs to the page before claiming it. The returned file has output 0.
+     */
+    Optional<SourceFile> findTitleOnlyRecipeFile(String accessToken, String folderId, String title);
+
+    /**
+     * Deletes a title-only recipe file after its content was rewritten under the page-suffixed name.
+     *
+     * @throws UnsupportedOperationException for providers without title-only files
+     */
+    void deleteTitleOnlyRecipeFile(String accessToken, SourceFile file);
 
     GoogleDrive.DriveFileListResult listRecipeFiles(String accessToken, String folderId, int pageSize, String pageToken);
 
@@ -80,8 +96,19 @@ public interface StorageProvider {
     }
 
     /**
-     * A recipe file found by page key, with the output index it was saved as.
+     * A recipe file found by page key, with the output index it was saved as, its browser link and its
+     * last modification time in storage (Drive {@code modifiedTime}, Dropbox {@code server_modified};
+     * null when unknown).
      */
-    record SourceFile(String id, String name, int output) {
+    record SourceFile(String id, String name, int output, String url, Instant modifiedAt) {
+
+        /** Parses a storage timestamp (RFC 3339); null when absent or unreadable. */
+        public static Instant parseTime(String value) {
+            try {
+                return value == null ? null : Instant.parse(value);
+            } catch (java.time.format.DateTimeParseException e) {
+                return null;
+            }
+        }
     }
 }

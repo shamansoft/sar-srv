@@ -75,8 +75,15 @@ class FirestoreRecipeSaveBillingIntegrationTest {
         window("20260630").set(Map.of("count", 1L)).get();
         account().set(Map.of("availableCredits", 5L)).get();
 
-        assertThat(reserve(newPageKey(), 2, 10).reservation().funding()).isEqualTo(FREE);
-        assertThat(reserve(newPageKey(), 2, 10).reservation().funding()).isEqualTo(PURCHASED);
+        var free = reserve(newPageKey(), 2, 10);
+        assertThat(free.reservation().funding()).isEqualTo(FREE);
+        assertThat(free.quota().usableFreeToday()).isZero();
+        assertThat(free.quota().remainingFreeThisMonth()).isEqualTo(9);
+        assertThat(free.quota().purchasedBalance()).isEqualTo(5);
+        assertThat(free.nextResetAt()).isEqualTo(Instant.parse("2026-07-01T00:00:00Z"));
+        var purchased = reserve(newPageKey(), 2, 10);
+        assertThat(purchased.reservation().funding()).isEqualTo(PURCHASED);
+        assertThat(purchased.quota().purchasedBalance()).isEqualTo(4);
 
         assertThat(count("20260630")).isEqualTo(2);
         assertThat(count("202606")).isEqualTo(1);

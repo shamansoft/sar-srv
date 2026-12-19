@@ -46,22 +46,28 @@ entitlement:
   plans:
     FREE:
       RECIPE_EXTRACTION:
-        daily: 5
+        daily: 2
+        monthly: 10
       YOUTUBE_EXTRACTION:
         daily: 1
     PRO:
       RECIPE_EXTRACTION:
         daily: -1
+        monthly: -1
       YOUTUBE_EXTRACTION:
         daily: -1
     ENTERPRISE:
       RECIPE_EXTRACTION:
         daily: -1
+        monthly: -1
       YOUTUBE_EXTRACTION:
         daily: -1
   timeouts:
     check-ms: 500
     increment-ms: 1000
+    billing-ms: 3000
+    join-wait-ms: 60000
+    join-poll-ms: 1000
 
 logging:
   level:

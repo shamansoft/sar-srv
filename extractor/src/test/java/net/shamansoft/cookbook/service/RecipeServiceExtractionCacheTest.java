@@ -47,6 +47,7 @@ class RecipeServiceExtractionCacheTest {
     private static final Instant NOW = Instant.parse("2026-12-08T12:00:00Z");
     /** Three calendar months before {@link #NOW}. */
     private static final Instant THREE_MONTHS_AGO = Instant.parse("2026-09-08T12:00:00Z");
+    private static final Instant RECENT_EXTRACTION = Instant.parse("2026-11-01T03:04:05Z");
     private static final Instant OLD_EXTRACTION = Instant.parse("2026-01-02T03:04:05Z");
 
     @Mock
@@ -70,8 +71,6 @@ class RecipeServiceExtractionCacheTest {
     @Mock
     private Compressor compressor;
     @Mock
-    private RecipeValidationService validationService;
-    @Mock
     private GeminiRestTransformer geminiRestTransformer;
     @Mock
     private RecipePostProcessor postProcessor;
@@ -84,8 +83,9 @@ class RecipeServiceExtractionCacheTest {
     @BeforeEach
     void setUp() {
         service = new RecipeService(urlKeyService, storageProviderResolver, storageService, recipeStoreService,
-                recipeParser, recipeMapper, htmlExtractor, compressor, transformer, validationService,
-                geminiRestTransformer, postProcessor, pageFingerprintService, Clock.fixed(NOW, ZoneOffset.UTC));
+                recipeParser, recipeMapper, htmlExtractor, compressor, transformer,
+                geminiRestTransformer, postProcessor, pageFingerprintService, Clock.fixed(NOW, ZoneOffset.UTC),
+                TestBilling.allowAll(), org.mockito.Mockito.mock(RecipePageSaver.class));
         lenient().when(urlKeyService.generateUrlKey(URL)).thenReturn(KEY);
     }
 
@@ -137,14 +137,14 @@ class RecipeServiceExtractionCacheTest {
         @Test
         @DisplayName("matching fingerprint reuses the entry without Gemini and keeps its extractedAt")
         void matchReuses() throws IOException {
-            cached(RecipeStoreService.CachedRecipes.valid(List.of(cachedRecipe), "fp-same", OLD_EXTRACTION));
+            cached(RecipeStoreService.CachedRecipes.valid(List.of(cachedRecipe), "fp-same", RECENT_EXTRACTION));
             pageFingerprint("fp-same");
 
             var result = service.createOrGetCached(URL, providedPage());
 
             assertThat(result.fromCache()).isTrue();
             assertThat(result.response().recipes()).containsExactly(cachedRecipe);
-            assertThat(result.extractedAt()).isEqualTo(OLD_EXTRACTION);
+            assertThat(result.extractedAt()).isEqualTo(RECENT_EXTRACTION);
             verify(transformer, never()).transform(anyString(), anyString());
             verify(recipeStoreService, never()).storeValidRecipes(any(), any(), any(), any(), any());
         }
@@ -213,18 +213,18 @@ class RecipeServiceExtractionCacheTest {
         }
 
         @Test
-        @DisplayName("an entry exactly three months old loads the page; a matching fingerprint reuses it unchanged")
-        void threeMonthsOldLoadsAndReusesOnMatch() throws IOException {
+        @DisplayName("an entry exactly three months old is re-extracted even when the fingerprint matches")
+        void threeMonthsOldReExtractsOnMatch() throws IOException {
             cached(RecipeStoreService.CachedRecipes.valid(List.of(cachedRecipe), "fp-same", THREE_MONTHS_AGO));
             pageFingerprint("fp-same");
+            extractionReturns(Transformer.Response.recipe(freshRecipe));
 
             var result = service.createOrGetCached(URL, lazyPage());
 
-            assertThat(result.fromCache()).isTrue();
-            assertThat(result.extractedAt()).isEqualTo(THREE_MONTHS_AGO);
+            assertThat(result.fromCache()).isFalse();
+            assertThat(result.extractedAt()).isEqualTo(NOW);
             assertThat(loads).hasValue(1);
-            verify(transformer, never()).transform(anyString(), anyString());
-            verify(recipeStoreService, never()).storeValidRecipes(any(), any(), any(), any(), any());
+            verify(recipeStoreService).storeValidRecipes(KEY, URL, List.of(freshRecipe), "fp-same", NOW);
         }
 
         @Test
@@ -278,14 +278,14 @@ class RecipeServiceExtractionCacheTest {
         @Test
         @DisplayName("matching fingerprint reuses the verdict without Gemini")
         void matchReusesVerdict() throws IOException {
-            cached(RecipeStoreService.CachedRecipes.invalid("fp-same", OLD_EXTRACTION));
+            cached(RecipeStoreService.CachedRecipes.invalid("fp-same", RECENT_EXTRACTION));
             pageFingerprint("fp-same");
 
             var result = service.createOrGetCached(URL, providedPage());
 
             assertThat(result.fromCache()).isTrue();
             assertThat(result.response().isRecipe()).isFalse();
-            assertThat(result.extractedAt()).isEqualTo(OLD_EXTRACTION);
+            assertThat(result.extractedAt()).isEqualTo(RECENT_EXTRACTION);
             verify(transformer, never()).transform(anyString(), anyString());
         }
 

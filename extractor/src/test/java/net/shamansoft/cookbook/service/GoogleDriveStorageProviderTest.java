@@ -74,14 +74,15 @@ class GoogleDriveStorageProviderTest {
     @Test
     void findRecipeFilesByPage_readsTheOutputIndex() {
         when(googleDriveService.findFilesByPageKey("token", "folder", PAGE_KEY)).thenReturn(java.util.List.of(
-                new GoogleDrive.TaggedFile("f1", "pie.yaml", java.util.Map.of("sarPageKey", PAGE_KEY, "sarOutput", "1")),
-                new GoogleDrive.TaggedFile("f2", "tart.yaml", java.util.Map.of("sarPageKey", PAGE_KEY, "sarOutput", "2")),
-                new GoogleDrive.TaggedFile("f3", "odd.yaml", java.util.Map.of("sarPageKey", PAGE_KEY))));
+                new GoogleDrive.TaggedFile("f1", "pie.yaml", java.util.Map.of("sarPageKey", PAGE_KEY, "sarOutput", "1"), "2026-12-01T10:00:00.000Z"),
+                new GoogleDrive.TaggedFile("f2", "tart.yaml", java.util.Map.of("sarPageKey", PAGE_KEY, "sarOutput", "2"), null),
+                new GoogleDrive.TaggedFile("f3", "odd.yaml", java.util.Map.of("sarPageKey", PAGE_KEY), "garbage")));
 
         assertThat(provider.findRecipeFilesByPage("token", "folder", PAGE_KEY)).containsExactly(
-                new StorageProvider.SourceFile("f1", "pie.yaml", 1),
-                new StorageProvider.SourceFile("f2", "tart.yaml", 2),
-                new StorageProvider.SourceFile("f3", "odd.yaml", 1));
+                new StorageProvider.SourceFile("f1", "pie.yaml", 1, "https://drive.google.com/file/d/f1/view",
+                        java.time.Instant.parse("2026-12-01T10:00:00Z")),
+                new StorageProvider.SourceFile("f2", "tart.yaml", 2, "https://drive.google.com/file/d/f2/view", null),
+                new StorageProvider.SourceFile("f3", "odd.yaml", 1, "https://drive.google.com/file/d/f3/view", null));
     }
 
     @Test

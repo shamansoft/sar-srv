@@ -91,9 +91,10 @@ class RecipeServiceCreateRecipeTest {
                 .thenReturn(driveService);
         recipeService = new RecipeService(urlKeyService, storageProviderResolver, storageService,
                 recipeStoreService, recipeParser, recipeMapper, htmlExtractor,
-                compressor, transformer, validationService, geminiRestTransformer,
+                compressor, transformer, geminiRestTransformer,
                 new RecipePostProcessor("1.0.0", java.time.Clock.systemUTC(), new RecipeAdjustmentService()),
-                pageFingerprintService, java.time.Clock.systemUTC());
+                pageFingerprintService, java.time.Clock.systemUTC(),
+                TestBilling.allowAll(), new RecipePageSaver(recipeParser, validationService, urlKeyService, java.time.Clock.systemUTC()));
 
         mockStorageInfo = StorageInfo.builder()
                 .type(StorageType.GOOGLE_DRIVE)
@@ -307,7 +308,7 @@ class RecipeServiceCreateRecipeTest {
         when(storageService.getStorageInfo(USER_ID)).thenReturn(mockStorageInfo);
         when(urlKeyService.generateUrlKey(URL)).thenReturn(HASH);
         when(recipeStoreService.findCachedRecipes(HASH))
-                .thenReturn(Optional.of(RecipeStoreService.CachedRecipes.valid(List.of(testRecipe), "fp-1", null)));
+                .thenReturn(Optional.of(RecipeStoreService.CachedRecipes.valid(List.of(testRecipe), "fp-1", Instant.now())));
         when(htmlExtractor.extractHtml(URL, SOURCE_HTML)).thenReturn(EXTRACTED_HTML);
         when(pageFingerprintService.fingerprint(PageContent.html(EXTRACTED_HTML))).thenReturn("fp-1");
         when(validationService.toYaml(any(Recipe.class))).thenReturn(YAML);
