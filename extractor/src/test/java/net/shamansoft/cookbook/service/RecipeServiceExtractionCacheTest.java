@@ -70,8 +70,6 @@ class RecipeServiceExtractionCacheTest {
     @Mock
     private Compressor compressor;
     @Mock
-    private RecipeValidationService validationService;
-    @Mock
     private GeminiRestTransformer geminiRestTransformer;
     @Mock
     private RecipePostProcessor postProcessor;
@@ -84,8 +82,9 @@ class RecipeServiceExtractionCacheTest {
     @BeforeEach
     void setUp() {
         service = new RecipeService(urlKeyService, storageProviderResolver, storageService, recipeStoreService,
-                recipeParser, recipeMapper, htmlExtractor, compressor, transformer, validationService,
-                geminiRestTransformer, postProcessor, pageFingerprintService, Clock.fixed(NOW, ZoneOffset.UTC));
+                recipeParser, recipeMapper, htmlExtractor, compressor, transformer,
+                geminiRestTransformer, postProcessor, pageFingerprintService, Clock.fixed(NOW, ZoneOffset.UTC),
+                TestBilling.allowAll(), org.mockito.Mockito.mock(RecipePageSaver.class));
         lenient().when(urlKeyService.generateUrlKey(URL)).thenReturn(KEY);
     }
 

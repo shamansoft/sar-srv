@@ -53,7 +53,8 @@ class RecipeServiceBillingTest {
         when(billing.begin(anyString(), anyString())).thenReturn(save);
         service = new RecipeService(urls, resolver, storageService, store, new RecipeParser(), new RecipeMapper(),
                 htmlExtractor, mock(Compressor.class), transformer, gemini,
-                new RecipePostProcessor("1.0.0", Clock.systemUTC(), new RecipeAdjustmentService()), billing,
+                new RecipePostProcessor("1.0.0", Clock.systemUTC(), new RecipeAdjustmentService()),
+                mock(PageFingerprintService.class), Clock.systemUTC(), billing,
                 new RecipePageSaver(new RecipeParser(), new RecipeValidationService(), urls, Clock.systemUTC()));
     }
 

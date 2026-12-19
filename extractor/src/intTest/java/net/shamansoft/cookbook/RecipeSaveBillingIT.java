@@ -19,7 +19,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import net.shamansoft.cookbook.security.TokenEncryptionService;
-import net.shamansoft.cookbook.service.ContentHashService;
+import net.shamansoft.cookbook.service.UrlKeyService;
 import net.shamansoft.cookbook.service.PageKey;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -87,7 +87,7 @@ class RecipeSaveBillingIT {
     @Autowired
     private Firestore firestore;
     @Autowired
-    private ContentHashService contentHashService;
+    private UrlKeyService urlKeyService;
     @MockitoSpyBean
     private FirestoreRecipeSaveBilling billingStore;
 
@@ -249,7 +249,7 @@ class RecipeSaveBillingIT {
     // ---- JOIN -----------------------------------------------------------------------------------------
 
     private String openReservation(String url) throws Exception {
-        String pageKey = PageKey.forUrl(contentHashService, url);
+        String pageKey = PageKey.forUrl(urlKeyService, url);
         account().collection("recipe_saves").document(pageKey).set(Map.of(
                 "funding", "FREE", "state", "RESERVED", "opId", UUID.randomUUID().toString(),
                 "authorizedAt", Timestamp.parseTimestamp("2027-07-01T09:59:00Z"),
@@ -353,7 +353,7 @@ class RecipeSaveBillingIT {
         String body = uploads.get(uploads.size() - 1).getBodyAsString();
         int start = body.indexOf(YAML_PART) + YAML_PART.length();
         String yaml = body.substring(start, body.indexOf("\r\n--", start));
-        String pageKey = PageKey.forUrl(contentHashService, url);
+        String pageKey = PageKey.forUrl(urlKeyService, url);
         stubFor(get(urlPathEqualTo("/files"))
                 .withQueryParam("q", containing("appProperties has"))
                 .atPriority(1)

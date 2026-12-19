@@ -238,7 +238,7 @@ class EntitlementEndToEndTest {
     }
 
     /**
-     * Before page billing, an unparsable URL failed in ContentHashService with a RuntimeException and the
+     * Before page billing, an unparsable URL failed in UrlKeyService with a RuntimeException and the
      * generic handler answered 500 (after the aspect had already charged quota). It still answers 500,
      * now before any billing call.
      */
