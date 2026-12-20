@@ -182,7 +182,7 @@ public class RecipeStoreService {
                     })
                     .join();
         } catch (Exception e) {
-            log.warn("Cache save failed for URL key {}: {}", urlKey, e.getMessage());
+            log.warn("Cache save failed for URL key {}: {}", urlKey, e.getMessage(), e);
         }
     }
 

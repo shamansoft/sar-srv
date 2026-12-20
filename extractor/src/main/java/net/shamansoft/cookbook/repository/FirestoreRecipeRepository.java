@@ -60,7 +60,7 @@ public class FirestoreRecipeRepository implements RecipeRepository {
         log.debug("Saving recipe for URL key: {}", recipe.getContentHash());
 
         DocumentReference docRef = firestore.collection(COLLECTION_NAME).document(recipe.getContentHash());
-        ApiFuture<WriteResult> future = docRef.set(recipe);
+        ApiFuture<WriteResult> future = docRef.set(transformer.recipeCacheToDocument(recipe));
 
         return CompletableFuture.supplyAsync(() -> {
             try {
