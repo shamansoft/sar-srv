@@ -10,7 +10,8 @@ RUN microdnf install findutils
 COPY settings.gradle ./
 COPY build.gradle.kts ./
 COPY gradle ./gradle
-COPY extractor/build.gradle.kts ./extractor/
+# All extractor build scripts: build.gradle.kts applies the others with apply(from = ...).
+COPY extractor/*.gradle.kts ./extractor/
 COPY recipe-sdk/build.gradle.kts ./recipe-sdk/
 COPY gradlew ./
 RUN chmod +x ./gradlew

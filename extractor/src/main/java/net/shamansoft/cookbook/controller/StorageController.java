@@ -9,6 +9,9 @@ import net.shamansoft.cookbook.dto.StorageInfo;
 import net.shamansoft.cookbook.dto.StorageStatusResponse;
 import net.shamansoft.cookbook.exception.StorageNotConnectedException;
 import net.shamansoft.cookbook.service.StorageService;
+import net.shamansoft.cookbook.validation.FolderNameValidator;
+import org.springframework.aot.hint.MemberCategory;
+import org.springframework.aot.hint.annotation.RegisterReflection;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.CrossOrigin;
@@ -26,6 +29,9 @@ import org.springframework.web.bind.annotation.RestController;
  * All endpoints require Firebase authentication - userId and userEmail
  * are injected by FirebaseAuthFilter.
  */
+// Hibernate Validator instantiates the @ValidFolderName validator reflectively when it checks
+// StorageConnectionRequest.
+@RegisterReflection(classes = FolderNameValidator.class, memberCategories = MemberCategory.INVOKE_DECLARED_CONSTRUCTORS)
 @RestController
 @RequestMapping("/v1/storage")
 @RequiredArgsConstructor

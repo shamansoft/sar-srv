@@ -187,6 +187,6 @@ Paid users (non-null `userTier` attribute) skip the Firestore profile read entir
 
 ## GraalVM Native Config
 
-`reflect-config.json` contains entries for: `EntitlementResult`, `QuotaErrorResponse`, `QuotaWindow`, `Operation`, `UserTier`, `EntitlementOutcome`.
+`@JsonBindingHints` on `EntitlementService` registers `EntitlementResult`, `QuotaWindow`, `Operation`, `UserTier` and `EntitlementOutcome`; `CookbookExceptionHandler` registers `QuotaErrorResponse` (see AGENT_GUIDE.md, "Adding Reflection Metadata"). These were entries in `reflect-config.json` until the hints replaced it.
 
 `proxy-config.json` is an empty array — `RecipeService` is a class (CGLIB proxy, not JDK proxy).

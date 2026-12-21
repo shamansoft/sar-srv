@@ -3,6 +3,7 @@ package net.shamansoft.cookbook.service.gemini;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import net.shamansoft.cookbook.aot.JsonBindingHints;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -13,6 +14,10 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.util.Objects;
 
+// Jackson writes the request tree to the Gemini REST API (nested types such as ThinkingConfig
+// are reached through the binding hints).
+@JsonBindingHints({GeminiRequest.class, GeminiRequest.Content.class, GeminiRequest.Part.class,
+        GeminiRequest.GenerationConfig.class, GeminiRequest.SafetySetting.class})
 @Component
 @RequiredArgsConstructor
 @Slf4j

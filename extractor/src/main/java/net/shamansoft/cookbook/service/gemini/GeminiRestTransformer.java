@@ -2,6 +2,7 @@ package net.shamansoft.cookbook.service.gemini;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import net.shamansoft.cookbook.aot.JsonBindingHints;
 import net.shamansoft.cookbook.client.ClientException;
 import net.shamansoft.cookbook.exception.ExtractionFailedException;
 import net.shamansoft.cookbook.html.PageContent;
@@ -13,6 +14,8 @@ import tools.jackson.core.JacksonException;
 
 import java.util.List;
 
+// GeminiClient reads the model output into the type this transformer passes it.
+@JsonBindingHints(GeminiExtractionResult.class)
 @Service("geminiTransformer")
 @Slf4j
 @RequiredArgsConstructor

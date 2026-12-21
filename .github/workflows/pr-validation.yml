@@ -14,21 +14,23 @@ on:
 env:
   # Adoptium API semver for Temurin 25.0.5.1+2.
   JAVA_VERSION: '25.0.5+100000002.0.LTS'
+  # GraalVM CE for the native-image tracing agent; the production image builds on CE 25 too.
+  GRAALVM_VERSION: '25'
 
 # Allow only one validation per PR at a time
 concurrency:
   group: pr-validation-${{ github.event.pull_request.number }}
   cancel-in-progress: true  # Cancel old runs when new commits pushed
 
+# Unit tests (+ coverage) and integration tests (+ native reflection check) run as parallel jobs;
+# "Validate Code Quality" waits for both and reports. Wall clock is the slower of the two jobs.
 jobs:
-  validate:
-    name: Validate Code Quality
+  unit:
+    name: Unit Tests & Coverage
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pull-requests: write
-      checks: write
-
+      pull-requests: write  # coverage comment
     steps:
     - name: Checkout code
       uses: actions/checkout@v4
@@ -51,37 +53,19 @@ jobs:
         restore-keys: |
           ${{ runner.os }}-gradle-
 
-    # Validation Phase
-    - name: Run unit tests
+    # One Gradle invocation: test is finalized by jacocoTestReport, and checkCoverage verifies
+    # the 40% minimum. Separate --no-daemon calls each paid Gradle startup and configuration.
+    - name: Run unit tests and check coverage
       run: |
-        echo "::group::Unit Tests"
-        ./gradlew :cookbook:test --no-daemon --console=plain
+        echo "::group::Unit Tests + Code Coverage (40% minimum)"
+        ./gradlew :cookbook:test :cookbook:checkCoverage --no-daemon --console=plain
         echo "::endgroup::"
 
-    - name: Run integration tests
-      run: |
-        echo "::group::Integration Tests"
-        ./gradlew :cookbook:intTest --no-daemon --console=plain
-        echo "::endgroup::"
-
-    - name: Generate coverage report
-      run: |
-        echo "::group::Generate JaCoCo Coverage Report"
-        ./gradlew :cookbook:jacocoTestReport --no-daemon --console=plain
-        echo "::endgroup::"
-
-    - name: Check code coverage
-      run: |
-        echo "::group::Code Coverage Check (40% minimum)"
-        ./gradlew :cookbook:checkCoverage --no-daemon --console=plain
-        echo "::endgroup::"
-
-    # Publish test results
     - name: Publish test results
       if: always()
       uses: actions/upload-artifact@v4
       with:
-        name: pr-test-results
+        name: pr-unit-test-results
         path: |
           extractor/build/reports/tests/
           extractor/build/test-results/
@@ -93,7 +77,6 @@ jobs:
         name: pr-coverage-reports
         path: extractor/build/reports/jacoco/
 
-    # Comment on PR with coverage
     - name: Comment PR with coverage
       if: github.event_name == 'pull_request'
       uses: madrapps/jacoco-report@v1.6.1
@@ -106,7 +89,67 @@ jobs:
         title: Code Coverage Report
         update-comment: true
 
-    # Comment on PR with test summary
+  integration:
+    name: Integration Tests & Native Reflection Check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    # GraalVM runs the integration tests with the native-image tracing agent. Set it up before
+    # Temurin so Temurin stays JAVA_HOME for Gradle; the gate finds GraalVM through GRAALVM_HOME.
+    - name: Set up GraalVM ${{ env.GRAALVM_VERSION }} (native-image agent)
+      uses: graalvm/setup-graalvm@v1
+      with:
+        java-version: ${{ env.GRAALVM_VERSION }}
+        distribution: 'graalvm-community'
+        github-token: ${{ secrets.GITHUB_TOKEN }}
+        set-java-home: 'false'
+
+    - name: Set up JDK ${{ env.JAVA_VERSION }}
+      uses: actions/setup-java@v4
+      with:
+        java-version: ${{ env.JAVA_VERSION }}
+        distribution: 'temurin'
+
+    - name: Cache Gradle packages
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.gradle/caches
+          ~/.gradle/wrapper
+        key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+        restore-keys: |
+          ${{ runner.os }}-gradle-
+
+    # Runs intTest once, on GraalVM with the native-image tracing agent, then fails if the
+    # application reflected on a net.shamansoft.* member that the native image's metadata
+    # (static configs + Spring AOT hints) does not cover. Local: see AGENT_GUIDE.md.
+    - name: Run integration tests and check native reflection metadata
+      run: |
+        echo "::group::Integration Tests + Native Reflection Check"
+        ./gradlew :cookbook:intTest :cookbook:nativeReflectionCheck -PgraalHome="$GRAALVM_HOME" --no-daemon --console=plain
+        echo "::endgroup::"
+
+    - name: Publish test results
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: pr-integration-test-results
+        path: |
+          extractor/build/reports/tests/
+          extractor/build/test-results/
+          extractor/build/native-agent/
+
+  validate:
+    name: Validate Code Quality
+    needs: [ unit, integration ]
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write  # summary comment
+    steps:
     - name: Comment PR with test summary
       if: github.event_name == 'pull_request'
       uses: actions/github-script@v7
@@ -118,6 +161,7 @@ jobs:
           ### Test Results
           - ✅ Unit Tests: **Passed**
           - ✅ Integration Tests: **Passed**
+          - ✅ Native Reflection Check: **Passed**
           - ✅ Code Coverage: **≥ 40%** (See coverage report below)
 
           ### Build Information
@@ -160,15 +204,14 @@ jobs:
             });
           }
 
-    # PR Summary
     - name: PR Summary
-      if: always()
       run: |
         echo "## PR Validation Results" >> $GITHUB_STEP_SUMMARY
         echo "" >> $GITHUB_STEP_SUMMARY
         echo "### Test Results" >> $GITHUB_STEP_SUMMARY
         echo "- ✅ Unit Tests: Completed" >> $GITHUB_STEP_SUMMARY
         echo "- ✅ Integration Tests: Completed" >> $GITHUB_STEP_SUMMARY
+        echo "- ✅ Native Reflection Check: Completed" >> $GITHUB_STEP_SUMMARY
         echo "- ✅ Code Coverage: ≥ 40%" >> $GITHUB_STEP_SUMMARY
         echo "" >> $GITHUB_STEP_SUMMARY
         echo "### Build Information" >> $GITHUB_STEP_SUMMARY
