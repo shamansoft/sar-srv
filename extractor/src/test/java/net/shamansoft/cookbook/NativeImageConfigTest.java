@@ -113,15 +113,15 @@ class NativeImageConfigTest {
 
     @Test
     void graalvmBuildConfiguration_isValid() {
-        // This test validates that the GraalVM configuration is present and accessible
-        // The reflect-config.json should be in META-INF/native-image/
+        // The application's own classes are registered with Spring AOT hints (see AGENT_GUIDE.md,
+        // "Adding Reflection Metadata"); recipe-sdk has no AOT and ships a static reflect-config.json.
         try (InputStream stream = getClass().getClassLoader().getResourceAsStream(
-                "META-INF/native-image/reflect-config.json")) {
+                "META-INF/native-image/net.shamansoft.recipe/recipe-sdk/reflect-config.json")) {
             assertThat(stream)
-                    .as("reflect-config.json should be present for GraalVM native image")
+                    .as("recipe-sdk reflect-config.json should be on the classpath for GraalVM native image")
                     .isNotNull();
         } catch (IOException e) {
-            throw new RuntimeException("Failed to check reflect-config.json", e);
+            throw new RuntimeException("Failed to check recipe-sdk reflect-config.json", e);
         }
     }
 
