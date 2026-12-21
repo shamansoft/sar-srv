@@ -14,6 +14,8 @@ on:
 env:
   # Adoptium API semver for Temurin 25.0.5.1+2.
   JAVA_VERSION: '25.0.5+100000002.0.LTS'
+  # GraalVM CE for the native-image tracing agent; the production image builds on CE 25 too.
+  GRAALVM_VERSION: '25'
 
 # Allow only one validation per PR at a time
 concurrency:
@@ -34,6 +36,17 @@ jobs:
       uses: actions/checkout@v4
       with:
         fetch-depth: 0  # Full history for better diff analysis
+
+    # GraalVM runs the integration tests with the native-image tracing agent (see the
+    # nativeReflectionCheck step). Set it up before Temurin so Temurin stays JAVA_HOME
+    # for Gradle and the unit tests; the gate finds GraalVM through GRAALVM_HOME.
+    - name: Set up GraalVM ${{ env.GRAALVM_VERSION }} (native-image agent)
+      uses: graalvm/setup-graalvm@v1
+      with:
+        java-version: ${{ env.GRAALVM_VERSION }}
+        distribution: 'graalvm-community'
+        github-token: ${{ secrets.GITHUB_TOKEN }}
+        set-java-home: 'false'
 
     - name: Set up JDK ${{ env.JAVA_VERSION }}
       uses: actions/setup-java@v4
@@ -58,10 +71,13 @@ jobs:
         ./gradlew :cookbook:test --no-daemon --console=plain
         echo "::endgroup::"
 
-    - name: Run integration tests
+    # Runs intTest once, on GraalVM with the native-image tracing agent, then fails if the
+    # application reflected on a net.shamansoft.* member that the native image's metadata
+    # (static configs + Spring AOT hints) does not cover. Local: see AGENT_GUIDE.md.
+    - name: Run integration tests and check native reflection metadata
       run: |
-        echo "::group::Integration Tests"
-        ./gradlew :cookbook:intTest --no-daemon --console=plain
+        echo "::group::Integration Tests + Native Reflection Check"
+        ./gradlew :cookbook:intTest :cookbook:nativeReflectionCheck -PgraalHome="$GRAALVM_HOME" --no-daemon --console=plain
         echo "::endgroup::"
 
     - name: Generate coverage report
@@ -85,6 +101,7 @@ jobs:
         path: |
           extractor/build/reports/tests/
           extractor/build/test-results/
+          extractor/build/native-agent/
 
     - name: Publish coverage reports
       if: always()
@@ -118,6 +135,7 @@ jobs:
           ### Test Results
           - ✅ Unit Tests: **Passed**
           - ✅ Integration Tests: **Passed**
+          - ✅ Native Reflection Check: **Passed**
           - ✅ Code Coverage: **≥ 40%** (See coverage report below)
 
           ### Build Information
@@ -169,6 +187,7 @@ jobs:
         echo "### Test Results" >> $GITHUB_STEP_SUMMARY
         echo "- ✅ Unit Tests: Completed" >> $GITHUB_STEP_SUMMARY
         echo "- ✅ Integration Tests: Completed" >> $GITHUB_STEP_SUMMARY
+        echo "- ✅ Native Reflection Check: Completed" >> $GITHUB_STEP_SUMMARY
         echo "- ✅ Code Coverage: ≥ 40%" >> $GITHUB_STEP_SUMMARY
         echo "" >> $GITHUB_STEP_SUMMARY
         echo "### Build Information" >> $GITHUB_STEP_SUMMARY

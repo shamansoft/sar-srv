@@ -124,6 +124,9 @@ tasks.register<Test>("intTest") {
     useJUnitPlatform()
 }
 
+// nativeReflectionCheck: intTest on GraalVM with the tracing agent, checked against native metadata.
+apply(from = "native-reflection-check.gradle.kts")
+
 // JaCoCo configuration
 jacoco {
     toolVersion = libs.versions.jacoco.get()
