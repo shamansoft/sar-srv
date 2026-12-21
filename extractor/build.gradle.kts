@@ -80,6 +80,7 @@ dependencies {
         exclude(group = "org.springframework.boot", module = "spring-boot-starter-logging")
     }
     testImplementation(libs.mockito.core)
+    testImplementation(libs.archunit)
     "mockitoAgent"(libs.mockito.core) {
         isTransitive = false
     }
