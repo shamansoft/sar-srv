@@ -132,9 +132,7 @@ class FirestoreRecipeRepositoryTest {
 
         lenient().when(firestore.collection("recipe_store")).thenReturn(mock(com.google.cloud.firestore.CollectionReference.class));
         when(firestore.collection("recipe_store").document(testHash)).thenReturn(docRef);
-        java.util.Map<String, Object> document = java.util.Map.of("contentHash", testHash);
-        when(transformer.recipeCacheToDocument(testRecipe)).thenReturn(document);
-        when(docRef.set(document)).thenReturn(future);
+        when(docRef.set(testRecipe)).thenReturn(future);
         when(future.get()).thenReturn(writeResult);
 
         // When
@@ -142,7 +140,7 @@ class FirestoreRecipeRepositoryTest {
 
         // Then
         assertThat(result.get()).isNull();
-        verify(docRef).set(document);
+        verify(docRef).set(testRecipe);
     }
 
 

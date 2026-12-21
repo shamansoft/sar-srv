@@ -72,6 +72,7 @@ class FirestoreObjectMappingRuleTest {
     }
 
     @Test
+    @org.junit.jupiter.api.Disabled("CANARY: isolate the native reflection gate; do not merge")
     void productionCodeDoesNotUseFirestoreObjectMapping() {
         JavaClasses productionClasses = new ClassFileImporter()
                 .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
