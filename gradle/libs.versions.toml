@@ -25,6 +25,7 @@ mockito = "5.18.0"
 assertj = "3.26.3"
 testcontainers = "1.21.4"
 wiremock = "3.3.1"
+archunit = "1.5.1"
 
 # Annotation Processing
 lombok = "1.18.40"
@@ -75,6 +76,9 @@ testcontainers-junit-jupiter = { module = "org.testcontainers:junit-jupiter", ve
 testcontainers-testcontainers = { module = "org.testcontainers:testcontainers", version.ref = "testcontainers" }
 testcontainers-mockserver = { module = "org.testcontainers:mockserver", version.ref = "testcontainers" }
 testcontainers-gcloud = { module = "org.testcontainers:gcloud", version.ref = "testcontainers" }
+
+# ArchUnit (architecture rules checked in plain JUnit tests; no ArchUnit test engine)
+archunit = { module = "com.tngtech.archunit:archunit", version.ref = "archunit" }
 
 # WireMock
 wiremock-standalone = { module = "org.wiremock:wiremock-standalone", version.ref = "wiremock" }
