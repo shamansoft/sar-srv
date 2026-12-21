@@ -98,6 +98,12 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v4
 
+    # The Firestore emulator image (~1 GB) is pulled on every run and was most of the first test
+    # class's time. Start the pull now so it overlaps JDK setup and compilation; Testcontainers'
+    # pull of the same image joins it. Must match the image in support/FirestoreEmulator.java.
+    - name: Pre-pull Firestore emulator image (background)
+      run: nohup docker pull gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators > /tmp/emulator-pull.log 2>&1 &
+
     # GraalVM runs the integration tests with the native-image tracing agent. Set it up before
     # Temurin so Temurin stays JAVA_HOME for Gradle; the gate finds GraalVM through GRAALVM_HOME.
     - name: Set up GraalVM ${{ env.GRAALVM_VERSION }} (native-image agent)

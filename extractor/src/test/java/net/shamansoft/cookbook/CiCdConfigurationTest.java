@@ -100,6 +100,21 @@ class CiCdConfigurationTest {
         assertTrue(jobs.containsKey("finalize"), "deploy.yml should have finalize job (Phase 4)");
     }
 
+    /** The workflow pre-pulls the emulator image; a stale name would pull for nothing. */
+    @Test
+    void prValidationWorkflow_shouldPrePullTheFirestoreEmulatorImageTheTestsUse() throws IOException {
+        Path projectRoot = getProjectRoot();
+        String workflow = Files.readString(projectRoot.resolve(".github/workflows/pr-validation.yml"));
+        String holder = Files.readString(projectRoot.resolve(
+                "extractor/src/intTest/java/net/shamansoft/cookbook/support/FirestoreEmulator.java"));
+        java.util.regex.Matcher image = java.util.regex.Pattern
+                .compile("DockerImageName\\.parse\\(\\s*\"([^\"]+)\"").matcher(holder);
+
+        assertTrue(image.find(), "FirestoreEmulator.java should name its image with DockerImageName.parse");
+        assertTrue(workflow.contains("docker pull " + image.group(1)),
+                "pr-validation.yml should pre-pull " + image.group(1));
+    }
+
     @Test
     void prValidationWorkflow_shouldRunAllTests() throws IOException {
         Path projectRoot = getProjectRoot();
