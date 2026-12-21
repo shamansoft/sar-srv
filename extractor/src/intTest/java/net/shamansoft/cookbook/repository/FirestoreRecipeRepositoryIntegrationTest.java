@@ -1,15 +1,12 @@
 package net.shamansoft.cookbook.repository;
 
 import com.google.cloud.firestore.Firestore;
-import com.google.cloud.firestore.FirestoreOptions;
 import net.shamansoft.cookbook.repository.firestore.model.StoredRecipe;
+import net.shamansoft.cookbook.support.FirestoreEmulator;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.testcontainers.containers.FirestoreEmulatorContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.utility.DockerImageName;
 
 import java.time.Instant;
 import java.util.Optional;
@@ -18,28 +15,21 @@ import java.util.concurrent.CompletableFuture;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
-@Testcontainers
 class FirestoreRecipeRepositoryIntegrationTest {
-
-    @Container
-    static final FirestoreEmulatorContainer firestoreEmulator = new FirestoreEmulatorContainer(
-            DockerImageName.parse("gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators")
-    );
 
     private FirestoreRecipeRepository repository;
     private Firestore firestore;
 
     @BeforeEach
     void setUp() {
-        String emulatorEndpoint = firestoreEmulator.getEmulatorEndpoint();
-        firestore = FirestoreOptions.newBuilder()
-                .setProjectId("test-project")
-                .setHost(emulatorEndpoint)
-                .setCredentials(com.google.auth.oauth2.GoogleCredentials.newBuilder().build())
-                .build()
-                .getService();
+        firestore = FirestoreEmulator.client(FirestoreRecipeRepositoryIntegrationTest.class);
 
         repository = new FirestoreRecipeRepository(firestore, new Transformer());
+    }
+
+    @AfterEach
+    void closeFirestore() throws Exception {
+        firestore.close();
     }
 
     @Test

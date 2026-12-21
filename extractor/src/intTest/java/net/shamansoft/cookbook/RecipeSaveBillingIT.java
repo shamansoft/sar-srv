@@ -1,11 +1,11 @@
 package net.shamansoft.cookbook;
 
+import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.WireMock;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import com.google.cloud.Timestamp;
 import com.google.cloud.firestore.DocumentReference;
 import com.google.cloud.firestore.Firestore;
-import com.google.cloud.firestore.FirestoreOptions;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseToken;
 import net.shamansoft.cookbook.dto.Request;
@@ -21,6 +21,8 @@ import static org.mockito.Mockito.doAnswer;
 import net.shamansoft.cookbook.security.TokenEncryptionService;
 import net.shamansoft.cookbook.service.UrlKeyService;
 import net.shamansoft.cookbook.service.PageKey;
+import net.shamansoft.cookbook.support.FirestoreEmulator;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -39,11 +41,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.containers.FirestoreEmulatorContainer;
-import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.utility.DockerImageName;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -54,6 +51,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
+import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -61,7 +59,6 @@ import static org.assertj.core.api.Assertions.assertThat;
  * state, WireMock for Gemini and Google Drive, and a test clock to move across UTC day and month resets.
  * Every test runs as a fresh user, so billing state never leaks between tests.
  */
-@Testcontainers
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "spring.main.allow-bean-definition-overriding=true")
 @AutoConfigureTestRestTemplate
@@ -70,12 +67,8 @@ class RecipeSaveBillingIT {
     private static final String GEMINI = "/models/gemini-3.1-flash-lite:generateContent.*";
     private static final String YAML_PART = "Content-Type: application/x-yaml; charset=UTF-8\r\n\r\n";
 
-    @Container
-    static final FirestoreEmulatorContainer firestoreEmulator = new FirestoreEmulatorContainer(
-            DockerImageName.parse("gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators"));
-    @Container
-    static GenericContainer<?> wiremockContainer = new GenericContainer<>("wiremock/wiremock:3.3.1")
-            .withExposedPorts(8080);
+    private static final String FIRESTORE_PROJECT = FirestoreEmulator.projectId(RecipeSaveBillingIT.class);
+    static final WireMockServer wiremock = new WireMockServer(wireMockConfig().dynamicPort());
 
     static final MutableClock CLOCK = new MutableClock();
     static volatile String currentUser = "billing-user";
@@ -95,10 +88,10 @@ class RecipeSaveBillingIT {
 
     @DynamicPropertySource
     static void configureProperties(DynamicPropertyRegistry registry) {
-        if (!wiremockContainer.isRunning()) {
-            wiremockContainer.start();
+        if (!wiremock.isRunning()) {
+            wiremock.start();
         }
-        String wiremockUrl = "http://localhost:" + wiremockContainer.getMappedPort(8080);
+        String wiremockUrl = wiremock.baseUrl();
         registry.add("cookbook.gemini.base-url", () -> wiremockUrl);
         registry.add("cookbook.drive.base-url", () -> wiremockUrl);
         registry.add("cookbook.drive.upload-url", () -> wiremockUrl);
@@ -109,7 +102,7 @@ class RecipeSaveBillingIT {
         // Extract on every request, so the test controls each extraction result and time.
         registry.add("recipe.store.enabled", () -> "false");
         registry.add("firestore.enabled", () -> "true");
-        registry.add("google.cloud.project-id", () -> "test-project");
+        registry.add("google.cloud.project-id", () -> FIRESTORE_PROJECT);
         registry.add("firebase.enabled", () -> "false");
         registry.add("entitlement.plans.FREE.RECIPE_EXTRACTION.daily", () -> "2");
         registry.add("entitlement.plans.FREE.RECIPE_EXTRACTION.monthly", () -> "10");
@@ -117,9 +110,14 @@ class RecipeSaveBillingIT {
         registry.add("entitlement.timeouts.join-poll-ms", () -> "100");
     }
 
+    @AfterAll
+    static void stopWireMock() {
+        wiremock.stop();
+    }
+
     @BeforeEach
     void setUp() throws Exception {
-        WireMock.configureFor("localhost", wiremockContainer.getMappedPort(8080));
+        WireMock.configureFor("localhost", wiremock.port());
         WireMock.reset();
         // The default client honours Retry-After on a 429; with the test clock in the future that wait is hours.
         restTemplate.getRestTemplate().setRequestFactory(new SimpleClientHttpRequestFactory());
@@ -455,12 +453,7 @@ class RecipeSaveBillingIT {
         @Bean
         @Primary
         public Firestore firestore() {
-            return FirestoreOptions.newBuilder()
-                    .setProjectId("test-project")
-                    .setHost(firestoreEmulator.getEmulatorEndpoint())
-                    .setCredentials(com.google.auth.oauth2.GoogleCredentials.newBuilder().build())
-                    .build()
-                    .getService();
+            return FirestoreEmulator.client(FIRESTORE_PROJECT);
         }
 
         @Bean

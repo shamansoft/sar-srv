@@ -3,20 +3,17 @@ package net.shamansoft.cookbook.service;
 import com.google.cloud.Timestamp;
 import com.google.cloud.firestore.DocumentSnapshot;
 import com.google.cloud.firestore.Firestore;
-import com.google.cloud.firestore.FirestoreOptions;
 import net.shamansoft.cookbook.client.GoogleAuthClient;
 import net.shamansoft.cookbook.client.GoogleDrive;
 import net.shamansoft.cookbook.dto.StorageInfo;
 import net.shamansoft.cookbook.exception.StorageNotConnectedException;
 import net.shamansoft.cookbook.security.TokenEncryptionService;
+import net.shamansoft.cookbook.support.FirestoreEmulator;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
-import org.testcontainers.containers.FirestoreEmulatorContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.utility.DockerImageName;
 
 import java.util.Map;
 
@@ -26,13 +23,8 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-@Testcontainers
 class StorageServiceIntegrationTest {
 
-    @Container
-    static final FirestoreEmulatorContainer firestoreEmulator = new FirestoreEmulatorContainer(
-            DockerImageName.parse("gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators")
-    );
     private static final String FOLDER_NAME = "kukbuk";
     private static final String TEST_USER_ID = "integration-test-user";
     private static final String AUTH_CODE = "test-auth-code";
@@ -50,13 +42,7 @@ class StorageServiceIntegrationTest {
 
     @BeforeEach
     void setUp() throws Exception {
-        String emulatorEndpoint = firestoreEmulator.getEmulatorEndpoint();
-        firestore = FirestoreOptions.newBuilder()
-                .setProjectId("test-project")
-                .setHost(emulatorEndpoint)
-                .setCredentials(com.google.auth.oauth2.GoogleCredentials.newBuilder().build())
-                .build()
-                .getService();
+        firestore = FirestoreEmulator.client(StorageServiceIntegrationTest.class);
 
         // Mock token encryption service
         tokenEncryptionService = mock(TokenEncryptionService.class);
@@ -96,6 +82,11 @@ class StorageServiceIntegrationTest {
                 .document(TEST_USER_ID)
                 .set(Map.of("email", "test@example.com"))
                 .get();
+    }
+
+    @AfterEach
+    void closeFirestore() throws Exception {
+        firestore.close();
     }
 
     @Test

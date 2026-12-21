@@ -1,9 +1,9 @@
 package net.shamansoft.cookbook;
 
+import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.WireMock;
 import com.google.cloud.Timestamp;
 import com.google.cloud.firestore.Firestore;
-import com.google.cloud.firestore.FirestoreOptions;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseToken;
 import net.shamansoft.cookbook.html.PageContent;
@@ -13,6 +13,8 @@ import net.shamansoft.cookbook.repository.FirestoreRecipeRepository;
 import net.shamansoft.cookbook.repository.firestore.model.StoredRecipe;
 import net.shamansoft.cookbook.security.TokenEncryptionService;
 import net.shamansoft.cookbook.service.UrlKeyService;
+import net.shamansoft.cookbook.support.FirestoreEmulator;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -31,11 +33,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.containers.FirestoreEmulatorContainer;
-import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.utility.DockerImageName;
 
 import java.time.Instant;
 import java.util.Map;
@@ -43,6 +40,7 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
+import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -53,19 +51,14 @@ import static org.assertj.core.api.Assertions.assertThat;
  * StorageService
  * 3. Backend uses those tokens to save recipes to Drive
  */
-@Testcontainers
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "spring.main.allow-bean-definition-overriding=true")
 @AutoConfigureTestRestTemplate
 class AddRecipeIT {
 
     public static final String RECIPE_PATH = "/v1/recipes";
-    @Container
-    static final FirestoreEmulatorContainer firestoreEmulator = new FirestoreEmulatorContainer(
-            DockerImageName.parse("gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators"));
-    @Container
-    static GenericContainer<?> wiremockContainer = new GenericContainer<>("wiremock/wiremock:3.3.1")
-            .withExposedPorts(8080)
-            .withCommand("--global-response-templating");
+    private static final String FIRESTORE_PROJECT = FirestoreEmulator.projectId(AddRecipeIT.class);
+    // In-process WireMock: starts in well under a second, where a container took several.
+    static final WireMockServer wiremock = new WireMockServer(wireMockConfig().dynamicPort().globalTemplating(true));
     @LocalServerPort
     private int port;
     @Autowired
@@ -81,13 +74,12 @@ class AddRecipeIT {
 
     @DynamicPropertySource
     static void configureProperties(DynamicPropertyRegistry registry) {
-        // Ensure WireMock container is started so mapped port is available when
-        // registering properties
-        if (!wiremockContainer.isRunning()) {
-            wiremockContainer.start();
+        // Start WireMock here, before the Spring context reads its port
+        if (!wiremock.isRunning()) {
+            wiremock.start();
         }
 
-        String wiremockUrl = "http://localhost:" + wiremockContainer.getMappedPort(8080);
+        String wiremockUrl = wiremock.baseUrl();
 
         // Configure Google services to use WireMock
         registry.add("cookbook.gemini.base-url", () -> wiremockUrl);
@@ -101,15 +93,20 @@ class AddRecipeIT {
         // Configure Firestore to use emulator
         registry.add("recipe.store.enabled", () -> "true");
         registry.add("firestore.enabled", () -> "true");
-        registry.add("google.cloud.project-id", () -> "test-project");
+        registry.add("google.cloud.project-id", () -> FIRESTORE_PROJECT);
 
         // Disable Firebase (use mock instead)
         registry.add("firebase.enabled", () -> "false");
     }
 
+    @AfterAll
+    static void stopWireMock() {
+        wiremock.stop();
+    }
+
     @BeforeEach
     void setUp() throws Exception {
-        WireMock.configureFor("localhost", wiremockContainer.getMappedPort(8080));
+        WireMock.configureFor("localhost", wiremock.port());
         WireMock.reset();
 
         // Clear Firestore data between tests
@@ -661,13 +658,13 @@ class AddRecipeIT {
     @Test
     @DisplayName("Should have properly configured integration test environment with Spring Boot 4")
     void shouldHaveProperlyConfiguredIntegrationTestEnvironment() {
-        // Given: Integration test environment with Testcontainers and WireMock
+        // Given: Integration test environment with the Firestore emulator and WireMock
 
         // Then: Verify test infrastructure is running
-        assertThat(wiremockContainer.isRunning())
-                .as("WireMock container should be running")
+        assertThat(wiremock.isRunning())
+                .as("WireMock should be running")
                 .isTrue();
-        assertThat(firestoreEmulator.isRunning())
+        assertThat(FirestoreEmulator.isRunning())
                 .as("Firestore emulator container should be running")
                 .isTrue();
 
@@ -692,13 +689,7 @@ class AddRecipeIT {
         @Bean
         @Primary
         public Firestore firestore() {
-            String emulatorEndpoint = firestoreEmulator.getEmulatorEndpoint();
-            return FirestoreOptions.newBuilder()
-                    .setProjectId("test-project")
-                    .setHost(emulatorEndpoint)
-                    .setCredentials(com.google.auth.oauth2.GoogleCredentials.newBuilder().build())
-                    .build()
-                    .getService();
+            return FirestoreEmulator.client(FIRESTORE_PROJECT);
         }
 
         @Bean

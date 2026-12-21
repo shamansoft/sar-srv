@@ -108,7 +108,7 @@ All deployments are automated via GitHub Actions:
 - Ignores changes to docs, markdown files, and scripts
 - Uses Java 25 for builds
 - Runs two jobs in parallel: unit tests + coverage (Temurin), and integration tests on GraalVM with the native-image agent, where `nativeReflectionCheck` fails on reflection the native image would not allow; `Validate Code Quality` waits for both
-- `intTest` runs test classes in up to 2 JVMs (`maxParallelForks`; override with `-PintTestForks=N`), since each class starts its own containers
+- `intTest` runs test classes in up to 2 JVMs (`maxParallelForks`; override with `-PintTestForks=N`); each JVM starts one Firestore emulator and each Spring test class its own context
 - Enforces 40% code coverage minimum
 - Security vulnerability scanning (OWASP, fails on CVSS ≥ 7.0)
 - Comments coverage report and test summary on PR
@@ -232,8 +232,12 @@ Shared library (`recipe-sdk/`) used by cookbook for recipe data:
 
 **Integration Tests** (`extractor/src/intTest/java`):
 - Separate source set: `./gradlew :cookbook:intTest`
-- Uses **Testcontainers** for WireMock container
-- **WireMock** mocks external services (Google Auth, Gemini AI, Drive API)
+- Uses **Testcontainers** for the Firestore emulator: one container per test JVM, held by
+  `support/FirestoreEmulator` and removed by Testcontainers when the JVM exits. Each test class
+  gets its own Firestore project (`FirestoreEmulator.projectId(MyTest.class)`), so classes never
+  see each other's data; tests within a class still clean up after themselves
+- **WireMock** mocks external services (Google Auth, Gemini AI, Drive API); it runs in-process
+  (`WireMockServer` on a dynamic port), one per Spring test class
 - Full Spring Boot context testing
 - Docker required for execution
 

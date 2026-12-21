@@ -122,8 +122,8 @@ tasks.register<Test>("intTest") {
     testClassesDirs = sourceSets["intTest"].output.classesDirs
     classpath = sourceSets["intTest"].runtimeClasspath
     useJUnitPlatform()
-    // Each test class starts its own containers (Firestore emulator, WireMock) and Spring context,
-    // so most of the run is container startup: two JVMs overlap it. Override with -PintTestForks=N.
+    // Each JVM starts one Firestore emulator and each Spring test class its own context;
+    // two JVMs overlap that startup. Override with -PintTestForks=N.
     maxParallelForks = (findProperty("intTestForks") as String?)?.toInt()
         ?: (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 2)
 }
