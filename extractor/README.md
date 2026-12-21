@@ -178,8 +178,8 @@ cookbook:
 ### Integration Test Setup
 
 Integration tests use:
-- **Testcontainers**: For WireMock container management
-- **WireMock**: Mock Google services (Auth, Gemini AI, Drive API)
+- **Testcontainers**: One Firestore emulator per test JVM (`support/FirestoreEmulator`), with a Firestore project per test class
+- **WireMock**: Mock Google services (Auth, Gemini AI, Drive API), in-process
 - **Spring Boot Test**: Full application context testing
 
 Example integration test:
@@ -187,7 +187,7 @@ Example integration test:
 @Test
 void testPostRecipeWithGoogleIntegration() {
     // Tests full flow: Auth → Gemini AI → Google Drive storage
-    // Uses WireMock testcontainers for external service mocking
+    // Uses in-process WireMock for external service mocking
 }
 ```
 

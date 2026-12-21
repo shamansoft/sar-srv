@@ -3,17 +3,13 @@ package net.shamansoft.cookbook.entitlement;
 import com.google.cloud.firestore.DocumentReference;
 import com.google.cloud.firestore.DocumentSnapshot;
 import com.google.cloud.firestore.Firestore;
-import com.google.cloud.firestore.FirestoreOptions;
+import net.shamansoft.cookbook.support.FirestoreEmulator;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.testcontainers.containers.FirestoreEmulatorContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.utility.DockerImageName;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -36,12 +32,7 @@ import static net.shamansoft.cookbook.entitlement.FirestoreRecipeSaveBilling.Fun
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-@Testcontainers
 class FirestoreRecipeSaveBillingIntegrationTest {
-    @Container
-    static final FirestoreEmulatorContainer emulator = new FirestoreEmulatorContainer(
-            DockerImageName.parse("gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators"));
-
     private static Firestore firestore;
     private String userId;
     private String page;
@@ -49,11 +40,7 @@ class FirestoreRecipeSaveBillingIntegrationTest {
 
     @BeforeAll
     static void openFirestore() {
-        firestore = FirestoreOptions.newBuilder()
-                .setProjectId("recipe-save-billing-test")
-                .setEmulatorHost(emulator.getEmulatorEndpoint())
-                .build()
-                .getService();
+        firestore = FirestoreEmulator.client(FirestoreRecipeSaveBillingIntegrationTest.class);
     }
 
     @AfterAll
