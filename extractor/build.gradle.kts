@@ -122,6 +122,10 @@ tasks.register<Test>("intTest") {
     testClassesDirs = sourceSets["intTest"].output.classesDirs
     classpath = sourceSets["intTest"].runtimeClasspath
     useJUnitPlatform()
+    // Each test class starts its own containers (Firestore emulator, WireMock) and Spring context,
+    // so most of the run is container startup: two JVMs overlap it. Override with -PintTestForks=N.
+    maxParallelForks = (findProperty("intTestForks") as String?)?.toInt()
+        ?: (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 2)
 }
 
 // nativeReflectionCheck: intTest on GraalVM with the tracing agent, checked against native metadata.

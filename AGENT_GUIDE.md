@@ -107,7 +107,8 @@ All deployments are automated via GitHub Actions:
 - Triggered on PRs to `main` or `develop`
 - Ignores changes to docs, markdown files, and scripts
 - Uses Java 25 for builds
-- Runs all tests (unit + integration); integration tests run on GraalVM with the native-image agent and `nativeReflectionCheck` fails on reflection the native image would not allow
+- Runs two jobs in parallel: unit tests + coverage (Temurin), and integration tests on GraalVM with the native-image agent, where `nativeReflectionCheck` fails on reflection the native image would not allow; `Validate Code Quality` waits for both
+- `intTest` runs test classes in up to 2 JVMs (`maxParallelForks`; override with `-PintTestForks=N`), since each class starts its own containers
 - Enforces 40% code coverage minimum
 - Security vulnerability scanning (OWASP, fails on CVSS ≥ 7.0)
 - Comments coverage report and test summary on PR
