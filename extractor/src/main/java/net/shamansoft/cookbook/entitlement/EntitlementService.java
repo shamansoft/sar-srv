@@ -3,6 +3,7 @@ package net.shamansoft.cookbook.entitlement;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import net.shamansoft.cookbook.aot.JsonBindingHints;
 import net.shamansoft.cookbook.repository.UserProfileRepository;
 import org.springframework.stereotype.Service;
 
@@ -13,6 +14,11 @@ import java.util.OptionalInt;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 
+// Registered for reflection since the entitlement feature (#77) as a precaution; no Jackson or
+// Firestore object-mapping path uses them today. Kept so moving them out of reflect-config.json
+// drops nothing.
+@JsonBindingHints({EntitlementResult.class, QuotaWindow.class, Operation.class, UserTier.class,
+        EntitlementOutcome.class})
 @Service
 @Slf4j
 @RequiredArgsConstructor

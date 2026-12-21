@@ -97,7 +97,7 @@ public class CookbookExceptionHandlerTest {
         HttpServletRequest mockRequest = mock(HttpServletRequest.class);
         when(mockRequest.getRequestURI()).thenReturn("/recipe");
 
-        ResponseEntity<Object> response = controller.handleIOException(
+        ResponseEntity<ErrorResponse> response = controller.handleIOException(
                 new IOException("Decompression failed"), mockRequest);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
@@ -125,7 +125,7 @@ public class CookbookExceptionHandlerTest {
         HttpServletRequest mockRequest = mock(HttpServletRequest.class);
         when(mockRequest.getRequestURI()).thenReturn("/recipe");
 
-        ResponseEntity<Object> response = controller.handleValidationException(ex, mockRequest);
+        ResponseEntity<ErrorResponse> response = controller.handleValidationException(ex, mockRequest);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
 
@@ -150,7 +150,7 @@ public class CookbookExceptionHandlerTest {
 
         RuntimeException exception = new RuntimeException("Something unexpected happened");
 
-        ResponseEntity<Object> response = controller.handleGeneralException(exception, mockRequest);
+        ResponseEntity<ErrorResponse> response = controller.handleGeneralException(exception, mockRequest);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
 
@@ -369,7 +369,7 @@ public class CookbookExceptionHandlerTest {
 
         EntitlementAuthException ex = new EntitlementAuthException("userId not set in request context");
 
-        ResponseEntity<Object> response = controller.handleEntitlementAuthException(ex, httpServletRequest);
+        ResponseEntity<ErrorResponse> response = controller.handleEntitlementAuthException(ex, httpServletRequest);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
         Object body = response.getBody();

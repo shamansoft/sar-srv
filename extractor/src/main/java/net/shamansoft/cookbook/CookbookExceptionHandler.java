@@ -4,6 +4,7 @@ package net.shamansoft.cookbook;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import net.shamansoft.cookbook.aot.JsonBindingHints;
 import net.shamansoft.cookbook.dto.ErrorResponse;
 import net.shamansoft.cookbook.entitlement.EntitlementAuthException;
 import net.shamansoft.cookbook.entitlement.EntitlementException;
@@ -36,6 +37,9 @@ import java.io.IOException;
 import java.util.List;
 import java.util.stream.Collectors;
 
+// Spring AOT registers ErrorResponse and QuotaErrorResponse from the handler return types.
+// These entries keep the all-member registrations the old reflect-config.json had.
+@JsonBindingHints({QuotaErrorResponse.class, Instant.class})
 @ControllerAdvice
 @Slf4j
 @RequiredArgsConstructor
@@ -45,7 +49,7 @@ public class CookbookExceptionHandler {
 
     @ResponseStatus(HttpStatus.UNPROCESSABLE_ENTITY)
     @ExceptionHandler(UrlFetchException.class)
-    public ResponseEntity<Object> handleUrlFetchException(UrlFetchException e, HttpServletRequest request) {
+    public ResponseEntity<ErrorResponse> handleUrlFetchException(UrlFetchException e, HttpServletRequest request) {
         log.warn("URL fetch failed for request {}: {}", request.getRequestURI(), e.getMessage());
         ErrorResponse errorResponse = new ErrorResponse(
                 HttpStatus.UNPROCESSABLE_ENTITY.value(),
@@ -58,7 +62,7 @@ public class CookbookExceptionHandler {
 
     @ResponseStatus(HttpStatus.UNPROCESSABLE_ENTITY)
     @ExceptionHandler(ExtractionFailedException.class)
-    public ResponseEntity<Object> handleExtractionFailedException(ExtractionFailedException e,
+    public ResponseEntity<ErrorResponse> handleExtractionFailedException(ExtractionFailedException e,
                                                                   HttpServletRequest request) {
         log.warn("Recipe extraction failed for request {}: {}", request.getRequestURI(), e.getMessage());
         ErrorResponse errorResponse = new ErrorResponse(
@@ -72,7 +76,7 @@ public class CookbookExceptionHandler {
 
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     @ExceptionHandler(IOException.class)
-    public ResponseEntity<Object> handleIOException(IOException e, HttpServletRequest request) {
+    public ResponseEntity<ErrorResponse> handleIOException(IOException e, HttpServletRequest request) {
         log.error("IO error processing request {}: {}", request.getRequestURI(), e.getMessage(), e);
         ErrorResponse errorResponse = new ErrorResponse(
                 HttpStatus.BAD_REQUEST.value(),
@@ -85,7 +89,7 @@ public class CookbookExceptionHandler {
 
     @ResponseStatus(HttpStatus.UNAUTHORIZED)
     @ExceptionHandler(AuthenticationException.class)
-    public ResponseEntity<Object> handleAuthException(AuthenticationException e, HttpServletRequest request) {
+    public ResponseEntity<ErrorResponse> handleAuthException(AuthenticationException e, HttpServletRequest request) {
         log.error("Auth Exception occurred: {}", e.getMessage(), e);
         ErrorResponse errorResponse = new ErrorResponse(
                 HttpStatus.UNAUTHORIZED.value(),
@@ -98,7 +102,7 @@ public class CookbookExceptionHandler {
 
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<Object> handleValidationException(MethodArgumentNotValidException ex, HttpServletRequest request) {
+    public ResponseEntity<ErrorResponse> handleValidationException(MethodArgumentNotValidException ex, HttpServletRequest request) {
         log.error("Validation error: {}", ex.getMessage());
 
         List<ErrorResponse.ValidationError> validationErrors = ex.getBindingResult().getFieldErrors()
@@ -118,7 +122,7 @@ public class CookbookExceptionHandler {
 
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     @ExceptionHandler(InvalidRecipeUpdateException.class)
-    public ResponseEntity<Object> handleInvalidRecipeUpdate(InvalidRecipeUpdateException e, HttpServletRequest request) {
+    public ResponseEntity<ErrorResponse> handleInvalidRecipeUpdate(InvalidRecipeUpdateException e, HttpServletRequest request) {
         log.warn("Invalid recipe update {}: {}", request.getRequestURI(), e.getMessage());
         ErrorResponse errorResponse = new ErrorResponse(
                 HttpStatus.BAD_REQUEST.value(),
@@ -131,7 +135,7 @@ public class CookbookExceptionHandler {
 
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     @ExceptionHandler(HttpMessageNotReadableException.class)
-    public ResponseEntity<Object> handleUnreadableBody(HttpMessageNotReadableException e, HttpServletRequest request) {
+    public ResponseEntity<ErrorResponse> handleUnreadableBody(HttpMessageNotReadableException e, HttpServletRequest request) {
         log.warn("Unreadable request body {}: {}", request.getRequestURI(), e.getMessage());
         ErrorResponse errorResponse = new ErrorResponse(
                 HttpStatus.BAD_REQUEST.value(),
@@ -147,7 +151,7 @@ public class CookbookExceptionHandler {
      * This means an unauthenticated request slipped past FirebaseAuthFilter — return 401.
      */
     @ExceptionHandler(EntitlementAuthException.class)
-    public ResponseEntity<Object> handleEntitlementAuthException(EntitlementAuthException e, HttpServletRequest request) {
+    public ResponseEntity<ErrorResponse> handleEntitlementAuthException(EntitlementAuthException e, HttpServletRequest request) {
         log.warn("Unauthenticated request reached protected method {}: {}", request.getRequestURI(), e.getMessage());
         ErrorResponse errorResponse = new ErrorResponse(
                 HttpStatus.UNAUTHORIZED.value(),
@@ -160,7 +164,7 @@ public class CookbookExceptionHandler {
 
     @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<Object> handleGeneralException(Exception e, HttpServletRequest request) {
+    public ResponseEntity<ErrorResponse> handleGeneralException(Exception e, HttpServletRequest request) {
         log.error("Unexpected error occurred: {}", e.getMessage(), e);
         ErrorResponse errorResponse = new ErrorResponse(
                 HttpStatus.INTERNAL_SERVER_ERROR.value(),
@@ -178,7 +182,7 @@ public class CookbookExceptionHandler {
      */
     @ResponseStatus(HttpStatus.PRECONDITION_REQUIRED)
     @ExceptionHandler(StorageNotConnectedException.class)
-    public ResponseEntity<Object> handleStorageNotConnected(
+    public ResponseEntity<ErrorResponse> handleStorageNotConnected(
             StorageNotConnectedException e,
             HttpServletRequest request) {
 
@@ -203,7 +207,7 @@ public class CookbookExceptionHandler {
      */
     @ResponseStatus(HttpStatus.NOT_FOUND)
     @ExceptionHandler(UserNotFoundException.class)
-    public ResponseEntity<Object> handleUserNotFound(
+    public ResponseEntity<ErrorResponse> handleUserNotFound(
             UserNotFoundException e,
             HttpServletRequest request) {
 
@@ -225,7 +229,7 @@ public class CookbookExceptionHandler {
      */
     @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
     @ExceptionHandler(DatabaseUnavailableException.class)
-    public ResponseEntity<Object> handleDatabaseUnavailable(
+    public ResponseEntity<ErrorResponse> handleDatabaseUnavailable(
             DatabaseUnavailableException e,
             HttpServletRequest request) {
 
@@ -248,7 +252,7 @@ public class CookbookExceptionHandler {
      */
     @ResponseStatus(HttpStatus.NOT_FOUND)
     @ExceptionHandler(RecipeNotFoundException.class)
-    public ResponseEntity<Object> handleRecipeNotFound(
+    public ResponseEntity<ErrorResponse> handleRecipeNotFound(
             RecipeNotFoundException e,
             HttpServletRequest request) {
 
@@ -271,7 +275,7 @@ public class CookbookExceptionHandler {
      */
     @ResponseStatus(HttpStatus.UNPROCESSABLE_ENTITY)
     @ExceptionHandler(InvalidRecipeFormatException.class)
-    public ResponseEntity<Object> handleInvalidRecipeFormat(
+    public ResponseEntity<ErrorResponse> handleInvalidRecipeFormat(
             InvalidRecipeFormatException e,
             HttpServletRequest request) {
 
@@ -294,7 +298,7 @@ public class CookbookExceptionHandler {
      */
     @ResponseStatus(HttpStatus.BAD_GATEWAY)
     @ExceptionHandler(GoogleDriveException.class)
-    public ResponseEntity<Object> handleGoogleDriveException(
+    public ResponseEntity<ErrorResponse> handleGoogleDriveException(
             GoogleDriveException e,
             HttpServletRequest request) {
 
