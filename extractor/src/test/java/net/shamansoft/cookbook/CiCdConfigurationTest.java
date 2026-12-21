@@ -117,6 +117,10 @@ class CiCdConfigurationTest {
         // Verify coverage check
         assertTrue(content.contains(":cookbook:checkCoverage"),
                 "pr-validation.yml should check code coverage");
+
+        // Verify the native reflection gate (intTest on GraalVM with the tracing agent)
+        assertTrue(content.contains(":cookbook:nativeReflectionCheck") && content.contains("-PgraalHome="),
+                "pr-validation.yml should run nativeReflectionCheck with a GraalVM JDK");
     }
 
     @Test

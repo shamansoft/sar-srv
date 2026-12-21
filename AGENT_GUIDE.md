@@ -107,7 +107,7 @@ All deployments are automated via GitHub Actions:
 - Triggered on PRs to `main` or `develop`
 - Ignores changes to docs, markdown files, and scripts
 - Uses Java 25 for builds
-- Runs all tests (unit + integration)
+- Runs all tests (unit + integration); integration tests run on GraalVM with the native-image agent and `nativeReflectionCheck` fails on reflection the native image would not allow
 - Enforces 40% code coverage minimum
 - Security vulnerability scanning (OWASP, fails on CVSS ≥ 7.0)
 - Comments coverage report and test summary on PR
@@ -596,34 +596,57 @@ Production builds use GraalVM native compilation for:
 - Smaller Docker images
 
 Challenges:
-- Reflection requires hints (see `recipe-sdk/src/main/resources/META-INF/native-image/`)
+- Reflection requires hints (see "Adding Reflection Metadata" below)
 - Build time is slow (10-15 minutes)
 - Requires high memory (12GB+ for build)
 
 ### Adding Reflection Metadata (fixing `MissingReflectionRegistrationError`)
 
-When a class fails in native image with `Cannot reflectively invoke constructor`, add it to:
-`extractor/src/main/resources/META-INF/native-image/reflect-config.json`
+In the native image, reflection works only on members with reachability metadata. Jackson
+(request/response bodies, Gemini JSON), Firestore object mapping, Hibernate Validator and similar
+libraries use reflection, so a class they touch needs a hint. The JVM tests pass either way.
 
-**Common case — Jakarta `ConstraintValidator` implementations** (instantiated reflectively by Hibernate Validator):
-```json
-{
-  "name": "net.shamansoft.cookbook.validation.MyValidator",
-  "methods": [{ "name": "<init>", "parameterTypes": [] }]
-}
+**Register application classes with type-safe hints on the bean that needs them**, not with
+class names in JSON. Spring AOT (`./gradlew :cookbook:processAot`) turns them into
+`build/generated/aotResources/META-INF/native-image/net.shamansoft/cookbook/reachability-metadata.json`.
+
+- **Jackson types**: `@JsonBindingHints({MyDto.class})` (`net.shamansoft.cookbook.aot`) on the
+  bean that reads or writes them. It registers the property accessors, recursing into nested
+  property types, plus all declared members of each listed type.
+  `@RegisterReflectionForBinding` is enough when only the bean properties matter.
+- **Controller bodies**: declare the concrete type, e.g. `ResponseEntity<ErrorResponse>`, never
+  `ResponseEntity<Object>`. AOT registers controller and `@ExceptionHandler` return and
+  `@RequestBody` types, but it cannot see through `Object`.
+- **Other reflective access** (e.g. a Jakarta `ConstraintValidator` that Hibernate Validator
+  instantiates): `@RegisterReflection(classes = MyValidator.class, memberCategories =
+  MemberCategory.INVOKE_DECLARED_CONSTRUCTORS)` on a related bean (see `StorageController`).
+- **Firestore**: do not map POJOs. Read and write `Map<String, Object>` (see
+  `repository.Transformer`). `FirestoreObjectMappingRuleTest` (ArchUnit) fails the unit tests on
+  `DocumentReference.set(Object)`, `toObject`, `toObjects` and the like.
+
+`extractor/src/main/resources/META-INF/native-image/` must not list `net.shamansoft.*` classes;
+`NativeImageConfigurationTest` enforces it and checks the hints for the known cases.
+`recipe-sdk` keeps its own `reflect-config.json` because it has no Spring AOT.
+
+**Native reflection gate.** `nativeReflectionCheck` runs the integration tests on a GraalVM JDK with
+the `native-image-agent`, which records every reflective access, and fails when an access to a
+`net.shamansoft.*` member is not covered by the static configs plus the Spring AOT metadata. PR
+validation runs it in place of the plain `intTest` step. Locally (GraalVM 25 JDK, Docker for
+Testcontainers):
+
+```sh
+./gradlew :cookbook:nativeReflectionCheck -PgraalHome=/path/to/graalvm-25
 ```
 
-**General case** (Jackson serialization, Spring beans, etc.):
-```json
-{
-  "name": "net.shamansoft.cookbook.some.MyClass",
-  "allDeclaredFields": true,
-  "allDeclaredMethods": true,
-  "allDeclaredConstructors": true
-}
-```
+Without `-PgraalHome`, `intTest` runs on the toolchain JDK as usual. The agent output is in
+`extractor/build/native-agent/intTest/`. The gate ignores, with counts in its output: Spring
+CGLIB classes, test classes, type-only accesses (component scanning on the JVM, done at build
+time by AOT), constructors of beans that AOT instantiates directly (`*__BeanDefinitions`), and
+methods of types the integration tests mock or spy (Mockito's instrumentation reflects on them).
 
-GraalVM's error message always includes the exact JSON snippet to add — paste it into `reflect-config.json`. Unit tests cannot validate this fix; only a full `nativeCompile` or Cloud Run deployment confirms it.
+The gate only sees code paths the integration tests run. When production still fails with
+`MissingReflectionRegistrationError`, add the hint as above and an integration test that exercises
+the path. Only a full `nativeCompile` or a Cloud Run deployment fully confirms a fix.
 
 ### Code Owner
 
