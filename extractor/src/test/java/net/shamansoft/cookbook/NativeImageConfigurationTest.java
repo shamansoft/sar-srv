@@ -158,6 +158,33 @@ class NativeImageConfigurationTest {
                 "Dockerfile.native should specify target platform for cross-compilation");
     }
 
+    /**
+     * Dockerfile.native copies the build scripts before the sources. A script applied with
+     * {@code apply(from = ...)} that the image does not copy breaks the production build at
+     * configuration time, and PR CI (which never builds the image) stays green.
+     */
+    @Test
+    void dockerfileNative_shouldCopyEveryAppliedBuildScript() throws IOException {
+        Path projectRoot = getProjectRoot();
+        String dockerfile = Files.readString(projectRoot.resolve("extractor/Dockerfile.native"));
+        java.util.regex.Pattern applyFrom = java.util.regex.Pattern.compile("apply\\(\\s*from\\s*=\\s*\"([^\"]+)\"");
+
+        for (String module : List.of("", "extractor/", "recipe-sdk/")) {
+            Path buildFile = projectRoot.resolve(module + "build.gradle.kts");
+            if (!Files.exists(buildFile)) {
+                continue;
+            }
+            java.util.regex.Matcher matcher = applyFrom.matcher(Files.readString(buildFile));
+            while (matcher.find()) {
+                String script = module + matcher.group(1);
+                boolean copied = dockerfile.contains("COPY " + script + " ")
+                        || dockerfile.contains("COPY " + module + "*.gradle.kts ");
+                assertTrue(copied, "Dockerfile.native must COPY " + script + " (applied by " + module
+                        + "build.gradle.kts) before running Gradle");
+            }
+        }
+    }
+
     @Test
     void buildScript_shouldSupportNativeFlag() throws IOException {
         Path projectRoot = getProjectRoot();

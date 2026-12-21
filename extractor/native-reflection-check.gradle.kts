@@ -32,7 +32,8 @@ val nativeReflectionCheck = tasks.register("nativeReflectionCheck") {
     group = "verification"
     description = "Runs intTest with the GraalVM tracing agent and fails on reflection that native metadata misses."
     dependsOn("intTest", "processAot")
-    inputs.dir(agentOutputDir)
+    // files(), not dir(): a missing directory must reach the check's own "did intTest run with the agent?" error.
+    inputs.files(agentOutputDir)
     inputs.dir(aotResourcesDir)
     inputs.files(staticMetadataDirs)
     doLast { checkNativeReflection() }
@@ -97,8 +98,16 @@ fun membersOf(entry: Map<String, Any?>): List<Member> =
         Member(if (name == "<init>") "constructor" else "method", name, it["parameterTypes"] as List<String>?)
     } + ((entry["fields"] as List<Map<String, Any?>>?) ?: emptyList()).map { Member("field", it["name"] as String, null) }
 
-val allFlags = listOf("allDeclaredFields", "allPublicFields", "allDeclaredMethods", "allPublicMethods",
-    "allDeclaredConstructors", "allPublicConstructors")
+/**
+ * Boolean flags of an entry: all-member flags (allDeclaredMethods, ...), query flags
+ * (queryAllDeclaredMethods, ...), and capabilities such as unsafeAllocated, serializable, jniAccessible.
+ */
+fun flagsOf(entry: Map<String, Any?>): Set<String> = entry.filterValues { it == true }.keys.toSet()
+
+/** A registration flag that satisfies an observed flag: itself, or for query* the matching all* flag. */
+fun flagCovered(observed: String, registered: Set<String>): Boolean =
+    observed in registered ||
+        (observed.startsWith("queryAll") && "all" + observed.removePrefix("queryAll") in registered)
 
 fun checkNativeReflection() {
     // 1. Registered metadata: static configs (both modules) + Spring AOT output.
@@ -110,16 +119,18 @@ fun checkNativeReflection() {
         val type = typeKey(entry) ?: continue
         val reg = registered.getOrPut(type) { Registration() }
         reg.members += membersOf(entry)
-        reg.flags += allFlags.filter { entry[it] == true }
+        reg.flags += flagsOf(entry)
     }
 
     // 2. Reflection the application performed while the integration tests ran.
     val agentFiles = agentOutputDir.get().asFile.walkTopDown().filter { it.name == "reachability-metadata.json" }.toList()
     if (agentFiles.isEmpty()) throw GradleException("No agent output under ${agentOutputDir.get()}: did intTest run with the agent?")
     val observed = mutableMapOf<String, MutableSet<Member>>()
+    val observedFlags = mutableMapOf<String, MutableSet<String>>()
     for (file in agentFiles) for (entry in reflectionEntries(file)) {
         val type = typeKey(entry) ?: continue
         observed.getOrPut(type) { mutableSetOf() } += membersOf(entry)
+        observedFlags.getOrPut(type) { mutableSetOf() } += flagsOf(entry)
     }
 
     // 3. Noise filters. Each one drops accesses that the native image does not make or that the
@@ -145,6 +156,7 @@ fun checkNativeReflection() {
     val ignored = sortedMapOf<String, Int>()
     fun ignore(reason: String) { ignored[reason] = (ignored[reason] ?: 0) + 1 }
     val missing = sortedMapOf<String, MutableList<String>>()
+    val unregisteredTypeOnly = sortedSetOf<String>()
     var checked = 0
     val loader by lazy {
         URLClassLoader(sourceSets["main"].runtimeClasspath.map { it.toURI().toURL() }.toTypedArray(),
@@ -160,13 +172,24 @@ fun checkNativeReflection() {
         if (!type.startsWith("net.shamansoft.")) continue           // JDK and libraries: their own metadata
         if ("$$" in type) { ignore("Spring CGLIB classes (generated and registered by AOT)"); continue }
         if (!isMainClass(type)) { ignore("test classes"); continue }
-        if (members.isEmpty()) {
+        val reg = registered[type]
+        // Flags the application needed (a bulk getDeclaredMethods() query, unsafe allocation,
+        // serialization, JNI): the registration must carry the same capability. A flagged entry is
+        // never "type-only", even with no members listed.
+        val flags = observedFlags[type].orEmpty()
+        for (flag in flags) {
+            checked++
+            if (reg == null || !flagCovered(flag, reg.flags)) missing.getOrPut(type) { mutableListOf() } += "flag $flag"
+        }
+        if (members.isEmpty() && flags.isEmpty()) {
             // A type-only entry (Class.forName, getClass, annotation and hierarchy lookups): on the
             // JVM it comes from component scanning and bean-definition introspection, which AOT
             // performs at build time. Only member access fails at runtime in the native image.
-            ignore("type-only entries (no member accessed)"); continue
+            // Unregistered ones are listed (not failed) so that a new Class.forName need is visible.
+            ignore("type-only entries (no member accessed)")
+            if (reg == null) unregisteredTypeOnly += type
+            continue
         }
-        val reg = registered[type]
         for (member in members) {
             if (member.kind == "constructor" && type in aotBeanTypes) { ignore("bean constructors (AOT instantiates beans directly)"); continue }
             if (member.kind == "method" && type in mockedTypes) { ignore("methods of types mocked/spied in intTest ($type)"); continue }
@@ -180,6 +203,11 @@ fun checkNativeReflection() {
     logger.lifecycle("Native reflection check: ${agentFiles.size} agent file(s), ${metadataFiles.size} metadata file(s), " +
         "$checked net.shamansoft.* member accesses checked.")
     ignored.forEach { (reason, count) -> logger.lifecycle("  ignored $count: $reason") }
+    if (unregisteredTypeOnly.isNotEmpty()) {
+        logger.warn("  warning: ${unregisteredTypeOnly.size} type-only lookups have no registration. Harmless when AOT " +
+            "resolves them at build time; a Class.forName on one of these fails in the native image:\n" +
+            unregisteredTypeOnly.joinToString("\n") { "    $it" })
+    }
     if (missing.isNotEmpty()) {
         val report = missing.entries.joinToString("\n") { (type, list) -> "  $type: ${list.sorted().joinToString(", ")}" }
         throw GradleException(

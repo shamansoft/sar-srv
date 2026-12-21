@@ -13,7 +13,8 @@ import com.google.cloud.firestore.WriteBatch;
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
-import com.tngtech.archunit.core.domain.JavaMethodCall;
+import com.tngtech.archunit.core.domain.AccessTarget.CodeUnitAccessTarget;
+import com.tngtech.archunit.core.domain.JavaAccess;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchRule;
@@ -22,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -34,7 +36,13 @@ import static org.assertj.core.api.Assertions.assertThat;
  * metadata: {@code DocumentReference.set(StoredRecipe)} failed in production with
  * "No properties to serialize found on class StoredRecipe" on every cache miss (#119).
  * Read and write {@code Map<String, Object>} instead, as the repositories and
- * {@code repository.Transformer} do. The {@code Map} overloads stay allowed.
+ * {@code repository.Transformer} do. The {@code Map} overloads stay allowed, but the values inside
+ * the map must be plain types (String, Number, Boolean, Timestamp, List, Map, ...): Firestore maps a
+ * nested POJO value reflectively too. The rule cannot see that, nor POJO arguments to
+ * {@code update(field, value, ...)}, query filters or {@code FieldValue.arrayUnion}; the native
+ * reflection gate in CI ({@code nativeReflectionCheck}) is the backstop for those.
+ * <p>
+ * Method references ({@code doc::set}) are checked as well as calls.
  */
 class FirestoreObjectMappingRuleTest {
 
@@ -44,19 +52,23 @@ class FirestoreObjectMappingRuleTest {
             DocumentReference.class, CollectionReference.class,
             UpdateBuilder.class /* Transaction, WriteBatch */, BulkWriter.class);
 
-    static final DescribedPredicate<JavaMethodCall> FIRESTORE_OBJECT_MAPPING = DescribedPredicate.describe(
+    static final DescribedPredicate<JavaAccess<?>> FIRESTORE_OBJECT_MAPPING = DescribedPredicate.describe(
             "Firestore reflective object mapping (POJO set/create/add, toObject, toObjects, get(field, Class))",
             FirestoreObjectMappingRuleTest::isObjectMapping);
 
     static final ArchRule NO_FIRESTORE_OBJECT_MAPPING = noClasses()
-            .should().callMethodWhere(FIRESTORE_OBJECT_MAPPING)
+            .should().accessTargetWhere(FIRESTORE_OBJECT_MAPPING)
             .because("Firestore maps POJOs by reflection, which fails in the native image without "
                     + "reflection metadata; read and write Map<String, Object> instead (see #119)");
 
-    private static boolean isObjectMapping(JavaMethodCall call) {
-        JavaClass owner = call.getTarget().getOwner();
-        String name = call.getTarget().getName();
-        List<JavaClass> params = call.getTarget().getRawParameterTypes();
+    private static boolean isObjectMapping(JavaAccess<?> access) {
+        // Method calls and method references; field accesses are irrelevant.
+        if (!(access.getTarget() instanceof CodeUnitAccessTarget target)) {
+            return false;
+        }
+        JavaClass owner = target.getOwner();
+        String name = target.getName();
+        List<JavaClass> params = target.getRawParameterTypes();
 
         if (POJO_WRITE_METHODS.contains(name) && WRITERS.stream().anyMatch(owner::isAssignableTo)) {
             // set(Object), set(DocumentReference, Object, SetOptions), add(Object), ...;
@@ -86,7 +98,7 @@ class FirestoreObjectMappingRuleTest {
 
         List<String> violations = NO_FIRESTORE_OBJECT_MAPPING.evaluate(fixture).getFailureReport().getDetails();
 
-        assertThat(violations).hasSize(12);
+        assertThat(violations).hasSize(13);
         assertThat(violations).noneMatch(line -> line.contains("allowedMapCalls"));
     }
 
@@ -109,6 +121,7 @@ class FirestoreObjectMappingRuleTest {
             snapshot.get("field", Object.class);
             snapshot.get(FieldPath.of("field"), Object.class);
             query.toObjects(Object.class);
+            Function<Object, ?> setByReference = doc::set;
         }
 
         void allowedMapCalls(DocumentReference doc, CollectionReference collection, Transaction tx,
