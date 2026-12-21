@@ -10,6 +10,7 @@ import net.shamansoft.cookbook.repository.firestore.model.UserProfile;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 
@@ -29,6 +30,32 @@ public class Transformer {
                 .extractedAt(toInstant(document.get("extractedAt")))
                 .version(Optional.ofNullable(document.getLong("version")).orElse(0L))
                 .build();
+    }
+
+    /**
+     * Convert a StoredRecipe to a Firestore document map.
+     * <p>
+     * Written as an explicit map rather than passing the POJO to {@code DocumentReference.set}:
+     * Firestore's bean mapper discovers getters reflectively, which fails in the GraalVM native
+     * image ("No properties to serialize found") unless the class has reflection metadata.
+     * Field names must stay in sync with {@link #documentToRecipeCache(DocumentSnapshot)}.
+     */
+    public Map<String, Object> recipeCacheToDocument(StoredRecipe recipe) {
+        Map<String, Object> data = new HashMap<>();
+        data.put("contentHash", recipe.getContentHash());
+        data.put("sourceUrl", recipe.getSourceUrl());
+        data.put("recipesJson", recipe.getRecipesJson());
+        data.put("valid", recipe.isValid());
+        data.put("createdAt", toTimestamp(recipe.getCreatedAt()));
+        data.put("lastUpdatedAt", toTimestamp(recipe.getLastUpdatedAt()));
+        data.put("pageFingerprint", recipe.getPageFingerprint());
+        data.put("extractedAt", toTimestamp(recipe.getExtractedAt()));
+        data.put("version", recipe.getVersion());
+        return data;
+    }
+
+    private static Timestamp toTimestamp(Instant instant) {
+        return instant == null ? null : Timestamp.ofTimeSecondsAndNanos(instant.getEpochSecond(), instant.getNano());
     }
 
     public Instant toInstant(Object timestamp) {
