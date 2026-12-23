@@ -208,9 +208,10 @@ Defined in sar-infra `monitoring/` and applied by hand (see its README). At most
 
 - a usage event with severity `ERROR`: a storage write failed, the model key or quota is broken, or a recipe page gave no
   recipe;
-- any 5xx answer from `/v1/`, timeouts included.
+- a save that timed out (504), or any 5xx from another `/v1/` endpoint. A save that ends in another 5xx without an event,
+  such as a crash of the instance, sends no email.
 
-A billing budget emails at 50, 90 and 100 %. There is no uptime check: it would keep the instance awake, and the health
+Billing budgets of $1 and $5 a month exist on the billing account. There is no uptime check: it would keep the instance awake, and the health
 endpoint tests neither Gemini nor Drive.
 
 ## Dashboards

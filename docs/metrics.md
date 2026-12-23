@@ -39,7 +39,7 @@ source, strategy and validation fields describe the discarded attempt.
 |---|---|
 | `provider`, `model` | `gemini` or `jev`, and the model id |
 | `purpose` | Gemini: `extract`, `feedback` (validation errors sent back), `description`; `extract_retry` and `description_retry` after an empty or cut-off answer. Jev: `screen`, `url_check` |
-| `outcome` | Gemini: `SUCCESS`, `BLOCKED`, `NO_CONTENT`, `TRUNCATED`, `PARSE_ERROR`, `OTHER`. Jev: `SUCCESS`, `FAILED` |
+| `outcome` | Gemini: `SUCCESS`, `BLOCKED`, `NO_CONTENT`, `TRUNCATED`, `PARSE_ERROR`, `OTHER` (HTTP or network error), `ERROR` (unexpected). Jev: `SUCCESS`, `FAILED` |
 | `prompt_tokens`, `cached_tokens`, `output_tokens`, `thinking_tokens` | as billed; `cached_tokens` is part of `prompt_tokens`. Jev reports only prompt tokens |
 | `latency_ms`, `finish_reason`, `http_status` | `http_status` only on an HTTP error |
 
