@@ -1,4 +1,5 @@
-FROM eclipse-temurin:25-jre
+# Pinned: 25.0.5.1 is the first Java 25 with the fix for CVE-2026-114938 (Java4Shell). Do not go below it.
+FROM eclipse-temurin:25.0.5.1_2-jre@sha256:daac5882d913911e9e6a8636545b89fa774963a97a2f18f57825d288246ff15a
 
 # Create non-root user for security
 RUN groupadd -r appuser && useradd -r -g appuser appuser
@@ -20,7 +21,6 @@ EXPOSE 5005
 # -XX:+UseContainerSupport: Respect container memory limits
 # -XX:MaxRAMPercentage=75.0: Use up to 75% of container memory
 ENTRYPOINT ["java", \
-    "-XX:-UseBASE64Intrinsics", \
     "-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:5005", \
     "--enable-native-access=ALL-UNNAMED", \
     "-XX:+UseContainerSupport", \

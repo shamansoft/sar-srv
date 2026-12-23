@@ -55,9 +55,8 @@ client). Infrastructure lives in **sar-infra** (OpenTofu/Terraform).
 
 Use a patched Java 25 runtime (25.0.5.1 or later) for local development and direct JAR
 launches. Gradle `bootRun` checks the selected toolchain. CI uses Temurin 25.0.5.1+2.
-The JVM Docker image uses Temurin 25 JRE with Base64 intrinsics disabled as a temporary
-workaround for [CVE-2026-114938](https://calif.io/java4shell/). Rebuild the image and
-restart existing containers to apply the workaround.
+Older versions are vulnerable to [CVE-2026-114938](https://calif.io/java4shell/) on x86-64.
+Both Dockerfiles pin their Java image by digest. Rebuild JVM images made before the pin.
 
 Required env for local development:
 

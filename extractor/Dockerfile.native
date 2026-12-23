@@ -1,6 +1,8 @@
-FROM --platform=linux/amd64 ghcr.io/graalvm/native-image-community:25 AS builder
+# Pinned: applications built with GraalVM 25.1 to 25.5 are vulnerable to CVE-2026-114938 (Java4Shell).
+# 25.0 is not affected, 25.6 has the fix. The floating tag 25 could move to a vulnerable version.
+FROM --platform=linux/amd64 ghcr.io/graalvm/native-image-community:25.0.2@sha256:0d936f32bb8acb5bc60c41b33e05f064d7a6aaf36b726538296c54949bd4a3c0 AS builder
 
-# Protect JVM processes in the builder against CVE-2026-114938.
+# The JDK that runs the builder itself is not patched: keep its Base64 intrinsics off (issue #115).
 ENV JAVA_TOOL_OPTIONS="-XX:-UseBASE64Intrinsics"
 
 WORKDIR /app
