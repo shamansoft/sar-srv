@@ -1,58 +1,87 @@
 # Metrics Guide
 
-This guide explains how to view and monitor application metrics when running locally.
+sar-srv reports usage as **events**: one JSON line on stdout per recipe save and per model call. Cloud Logging parses
+the lines, and [sar-infra `monitoring/`](https://github.com/shamansoft/sar-infra/tree/main/monitoring) turns them into
+metrics, the "Save-A-Recipe" dashboard and alert emails.
 
-## HTML Preprocessing Metrics
+Why events and not a Micrometer export: the service scales to zero and its CPU is throttled between requests, so
+counters pushed on a timer lose their last interval and restart with every instance.
 
-The HTML preprocessing feature emits several metrics to track performance and effectiveness.
+Code: package `net.shamansoft.cookbook.usage` (`SaveEvent`, `ModelCall`, `UsageLog`).
 
-## Running Locally
+## `save`: one per save request, failed ones included
 
-### 1. Start the Application
+Printed for `POST /v1/recipes`, `/url` and `/custom` once the request reaches the controller. A 401 or an invalid body
+has no event. After a Cloud Run timeout (300 s) the event may come late or never; the request log shows the 504.
 
-Make sure you have the required environment variable set:
+| Field | Values |
+|---|---|
+| `endpoint` | `page` (HTML from the extension), `url`, `custom` |
+| `outcome` | `saved`, `unchanged` (re-grab, nothing written), `not_recipe`; the user's or page's problem: `quota_denied`, `storage_not_connected`, `fetch_failed`, `extraction_failed`; ours: `empty_result` (a recipe page that gave no recipe), `model_error`, `storage_error`, `database_unavailable`, `error` |
+| `cache` | `hit_fresh` (younger than three months, page not loaded), `hit_unchanged` (page loaded, same fingerprint), `refreshed` (stale, extracted again), `stale_served` (the refresh failed), `miss`, `lookup_failed` (Firestore error or timeout), `disabled`, `none` |
+| `cache_write_failed` | the extraction was not cached |
+| `page_source` | `provided`, `direct`, `direct_unchecked` (no blocked-page check), `markdown_new`, `description`, `none` |
+| `screen` | Jev's verdict: `use`, `not_recipe`, `undecided`, `error`, `disabled`, `none` |
+| `strategy_first`, `strategy_final` | cleaning sent to Gemini first and last: `STRUCTURED_DATA`, `SECTION_BASED`, `CONTENT_FILTER`, `FALLBACK`, `DISABLED`, `MARKDOWN`, `none` (no extraction) |
+| `strategy_by` | who chose the first one: `jev`, `cascade`, `none` |
+| `adaptive_retries` | extra cleanings tried because Gemini suspected a recipe |
+| `validation` | `first_pass`, `after_feedback`, `partial`, `failed`, `flipped` (no longer a recipe after feedback), `skipped`, `none` |
+| `recipes`, `recipes_dropped` | recipes in the result, and recipes lost to validation |
+| `model_calls`, `tokens_in`, `tokens_out` | totals over the save's Gemini and Jev calls |
+| `duration_ms`, `error_class` | `error_class` only when the save threw |
 
-```bash
-export COOKBOOK_GEMINI_API_KEY=your_api_key_here
-./gradlew :cookbook:bootRun
+A **cache hit** is `hit_fresh` or `hit_unchanged`: only those skip the model.
+
+## `model_call`: one per HTTP call, retries included
+
+| Field | Values |
+|---|---|
+| `provider`, `model` | `gemini` or `jev`, and the model id |
+| `purpose` | Gemini: `extract`, `feedback` (validation errors sent back), `description`, each with `_retry` after an empty or cut-off answer. Jev: `screen`, `url_check` |
+| `outcome` | Gemini: `SUCCESS`, `BLOCKED`, `NO_CONTENT`, `TRUNCATED`, `PARSE_ERROR`, `OTHER`. Jev: `SUCCESS`, `FAILED` |
+| `prompt_tokens`, `cached_tokens`, `output_tokens`, `thinking_tokens` | as billed; `cached_tokens` is part of `prompt_tokens`. Jev reports only prompt tokens |
+| `latency_ms`, `finish_reason`, `http_status` | `http_status` only on an HTTP error |
+
+## Severity and alerts
+
+`ERROR` means a person has to act, and **every `ERROR` event sends an email** (at most one per hour): the outcomes listed
+as ours above, and model calls answered with 401, 403, 404 or 429. `WARNING` is a failure that is not ours or that a retry
+may fix. Keep it that way when adding a value.
+
+## Rules for changing events
+
+- No personal data: no user id, email, URL, host or exception message. To find the page behind an event, follow its trace.
+- Build the line from Jackson nodes, as `UsageLog` does. A record would need native-image reflection hints.
+- `SaveEvent.current()` works only on the request's thread. Work on another thread hands its result back first
+  (see `RecipeStoreService`).
+- A new field shows up in SQL at once. To chart it, add it as a label in sar-infra `monitoring/main.tf`.
+
+## Queries
+
+Console: **Logging → Log Analytics**, bucket `usage-events` (400 days).
+
+```sql
+-- Cache hit rate and model use per month
+SELECT TIMESTAMP_TRUNC(timestamp, MONTH) AS month,
+       COUNT(*) AS saves,
+       COUNTIF(JSON_VALUE(json_payload.cache) IN ('hit_fresh', 'hit_unchanged')) AS cache_hits,
+       SUM(INT64(json_payload.model_calls)) AS model_calls,
+       SUM(INT64(json_payload.tokens_in)) AS tokens_in
+FROM `kukbuk-tf.global.usage-events._AllLogs`
+WHERE JSON_VALUE(json_payload.event) = 'save'
+GROUP BY month ORDER BY month DESC
 ```
 
-### 2. Expose Metrics Endpoint
-
-The metrics are available through Spring Boot Actuator. Ensure "metrics" is included in the exposed endpoints.
-
-**Update `application.yaml`:**
-
-```yaml
-management:
-  endpoints:
-    web:
-      exposure:
-        include: health,httpexchanges,env,info,firestore,store-metrics,metrics
+```sh
+# The last failed saves
+gcloud logging read 'jsonPayload.event="save" AND severity>=WARNING' --project=kukbuk-tf --freshness=30d \
+  --format='table(timestamp, jsonPayload.outcome, jsonPayload.error_class, trace)'
 ```
 
-Or use this quick command:
+## Local Micrometer metrics
 
-```bash
-sed -i '' 's/include: health,httpexchanges,env,info,firestore,store-metrics/include: health,httpexchanges,env,info,firestore,store-metrics,metrics/' extractor/src/main/resources/application.yaml
-```
-
-### 3. Trigger Preprocessing
-
-Make a recipe creation request to generate metrics:
-
-```bash
-curl -X POST http://localhost:8080/v1/recipes?compression=none \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer YOUR_FIREBASE_TOKEN" \
-  -d '{
-    "html": "<html><body><h1>Recipe</h1><p>Some content</p></body></html>",
-    "title": "Test Recipe",
-    "url": "https://example.com/recipe"
-  }'
-```
-
-## Available Metrics
+These counters are **not exported**: they are readable only on a local run with the `local` profile, at
+`/actuator/metrics`. In production `/actuator` exposes only `health` and `info`.
 
 ### List All Metrics
 
@@ -179,40 +208,11 @@ curl "http://localhost:8080/actuator/metrics/html.preprocessing.ingredient_card?
 - `no_groups`: the card has no group heading (the model's components stay)
 
 Each save also logs one `Card sections - URL: …, outcome: …` line, so the share can be read from Cloud Logging
-while the Stackdriver export is off. On the 50 samples (2026-10-18): applied 11, no_groups 25, no_card 7,
+On the 50 samples (2026-10-18): applied 11, no_groups 25, no_card 7,
 lines_differ 4. Flag: `recipe.jsonld-sections.enabled` (`RECIPE_JSONLD_SECTIONS_ENABLED`, default true).
 
 ```bash
 curl "http://localhost:8080/actuator/metrics/recipe.jsonld.sections?tag=outcome:applied" | jq
-```
-
-## Viewing Logs
-
-Preprocessing results are also logged for each request.
-
-### Real-time Logs
-
-Watch logs in real-time:
-
-```bash
-./gradlew :cookbook:bootRun | grep "HTML preprocessing"
-```
-
-### Search Logs
-
-Search for preprocessing entries:
-
-```bash
-grep "HTML preprocessing" logs/spring.log
-```
-
-### Example Log Entries
-
-```
-INFO  RecipeService - HTML preprocessing - URL: https://example.com/recipe, Strategy: STRUCTURED_DATA, 150000 → 1800 chars (98.8% reduction)
-INFO  RecipeService - HTML preprocessing - URL: https://example.com/blog, Strategy: SECTION_BASED, 80000 → 15000 chars (81.3% reduction)
-WARN  RecipeService - Cleaned HTML too small (250 chars), falling back to raw HTML
-ERROR RecipeService - HTML preprocessing failed for URL: https://example.com/broken, using raw HTML
 ```
 
 ## Interpreting Metrics
@@ -242,131 +242,7 @@ Monitor these metrics to assess preprocessing effectiveness:
 2. **Error rate** - Should be <1% of total requests
 3. **Fallback rate** - Should be <5% of total requests
 
-## Production Monitoring
+## See also
 
-In production (Cloud Run), these metrics are automatically exported to Google Cloud Monitoring (Stackdriver) via Micrometer.
-
-### Cloud Console
-
-View metrics in Google Cloud Console:
-
-1. Navigate to **Cloud Run** → Your service
-2. Click **Metrics** tab
-3. Search for "html.preprocessing"
-4. Create custom dashboards and alerts
-
-### Stackdriver Metrics
-
-Metrics are exported with prefix: `custom.googleapis.com/`
-
-Example metric paths:
-- `custom.googleapis.com/html/preprocessing/strategy`
-- `custom.googleapis.com/html/preprocessing/reduction_ratio`
-- `custom.googleapis.com/html/preprocessing/original_size`
-- `custom.googleapis.com/html/preprocessing/cleaned_size`
-
-### Setting Up Alerts
-
-Create alerts for:
-- **High error rate**: Alert when `html.preprocessing.errors` > 5% of requests
-- **Low reduction ratio**: Alert when average reduction ratio < 50%
-- **High fallback rate**: Alert when FALLBACK strategy > 10% of requests
-
-## Configuration
-
-### Enable/Disable Preprocessing
-
-Toggle preprocessing via environment variable or configuration:
-
-```yaml
-cookbook:
-  html-preprocessing:
-    enabled: true  # Set to false to disable
-```
-
-Or via environment variable:
-```bash
-export HTML_PREPROCESSING_ENABLED=false
-```
-
-### Adjust Thresholds
-
-Tune preprocessing thresholds in `application.yaml`:
-
-```yaml
-cookbook:
-  html-preprocessing:
-    structured-data:
-      min-completeness: 70  # 0-100, required fields score
-    section-based:
-      min-confidence: 70    # 0-100, keyword density score
-    content-filter:
-      min-output-size: 500  # chars, minimum after filtering
-    fallback:
-      min-safe-size: 300    # chars, absolute minimum threshold
-```
-
-## Troubleshooting
-
-### No Metrics Showing
-
-**Check if metrics endpoint is enabled:**
-```bash
-curl http://localhost:8080/actuator | jq '.["_links"]'
-```
-
-Should include:
-```json
-{
-  "metrics": {
-    "href": "http://localhost:8080/actuator/metrics",
-    "templated": false
-  }
-}
-```
-
-**If missing**, add to `application.yaml`:
-```yaml
-management:
-  endpoints:
-    web:
-      exposure:
-        include: metrics
-```
-
-### High Error Rate
-
-Check logs for error details:
-```bash
-grep "HTML preprocessing failed" logs/spring.log
-```
-
-Common causes:
-- Malformed HTML that Jsoup can't parse
-- JSON-LD with invalid JSON syntax
-- Network timeouts (if fetching external resources)
-
-### Low Reduction Ratios
-
-Possible causes:
-- Sites without structured data or poor HTML structure
-- Threshold too high (sections not meeting min-confidence)
-- Heavily customized markup that doesn't match keyword patterns
-
-**Solution**: Adjust thresholds or add custom keywords:
-```yaml
-cookbook:
-  html-preprocessing:
-    section-based:
-      keywords:
-        - ingredients
-        - instructions
-        - your-custom-keyword
-```
-
-## See Also
-
-- [Entitlement spec](specs/entitlement.md) — emits `entitlement.check` counters; same Micrometer → Cloud Monitoring path.
-- [Monitoring & Alerts](deployment/monitoring.md) — production metrics, logs, and health checks.
-- [Spring Boot Actuator Documentation](https://docs.spring.io/spring-boot/docs/current/reference/html/actuator.html)
-- [Micrometer Documentation](https://micrometer.io/docs)
+- [Monitoring & Alerts](deployment/monitoring.md): health checks, logs, alerts
+- [Entitlement spec](specs/entitlement.md): `entitlement.check` counters

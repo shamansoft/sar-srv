@@ -53,8 +53,6 @@ dependencies {
     implementation(libs.apache.httpcore5)
     implementation(libs.apache.httpcore5.h2)
 
-    // TODO: Re-enable Stackdriver metrics for GCP monitoring
-    // implementation(libs.micrometer.registry.stackdriver)
 
     // SLF4J Simple Logging for native compatibility
     implementation(libs.slf4j.api)
