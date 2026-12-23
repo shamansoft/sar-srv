@@ -75,7 +75,7 @@ public class GeminiRestTransformer implements Transformer {
             GeminiRequest request = requestBuilder.buildRequestFromDescription(description);
             log.debug("Transforming recipe description, length: {}", description.length());
 
-            GeminiResponse<GeminiExtractionResult> geminiResponse = requestWithRetry(request, true);
+            GeminiResponse<GeminiExtractionResult> geminiResponse = requestWithRetry(request, "description", true);
 
             if (geminiResponse.code() == GeminiResponse.Code.SUCCESS) {
                 GeminiExtractionResult result = geminiResponse.data();
@@ -175,7 +175,8 @@ public class GeminiRestTransformer implements Transformer {
             }
 
             boolean isFeedbackCall = previousRecipe != null && validationError != null;
-            GeminiResponse<GeminiExtractionResult> geminiResponse = requestWithRetry(request, !isFeedbackCall);
+            GeminiResponse<GeminiExtractionResult> geminiResponse = requestWithRetry(
+                    request, isFeedbackCall ? "feedback" : "extract", !isFeedbackCall);
 
             if (geminiResponse.code() == GeminiResponse.Code.SUCCESS) {
                 return pageResponse(geminiResponse);
@@ -218,7 +219,9 @@ public class GeminiRestTransformer implements Transformer {
      * temperature and a larger output budget (a deterministic repetition loop or recitation stop
      * would otherwise repeat exactly).
      */
-    private GeminiResponse<GeminiExtractionResult> requestWithRetry(GeminiRequest request, boolean allowRetry) {
+    private GeminiResponse<GeminiExtractionResult> requestWithRetry(GeminiRequest request, String purpose,
+                                                                    boolean allowRetry) {
+        request.setPurpose(purpose);
         long start = System.nanoTime();
         GeminiResponse<GeminiExtractionResult> response = geminiClient.request(request, GeminiExtractionResult.class);
         if (!allowRetry || !response.code().isRetryable()) {
@@ -235,6 +238,7 @@ public class GeminiRestTransformer implements Transformer {
             config.setTemperature(Math.max(config.getTemperature(), retryTemperature));
             config.setMaxOutputTokens(Math.max(config.getMaxOutputTokens(), retryMaxOutputTokens));
         }
+        request.setPurpose(purpose + "_retry");
         log.warn("Gemini returned {} ({}), retrying once with temperature={} maxOutputTokens={}",
                 response.code(), response.errorMessage(),
                 config != null ? config.getTemperature() : null, config != null ? config.getMaxOutputTokens() : null);

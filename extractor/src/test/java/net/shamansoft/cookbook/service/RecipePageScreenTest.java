@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
 
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 import static org.mockito.ArgumentMatchers.any;
@@ -69,7 +70,7 @@ class RecipePageScreenTest {
 
         assertThat(verdict).isInstanceOf(RecipePageScreen.Use.class);
         assertThat(((RecipePageScreen.Use) verdict).cleaned().strategyUsed()).isEqualTo(Strategy.STRUCTURED_DATA);
-        verify(jev, times(1)).ask(any(), anyMap());
+        verify(jev, times(1)).ask(anyString(), any(), anyMap());
         // only the chosen cleaning is recorded in the html.preprocessing metrics
         verify(htmlCleaner).recordResult(RAW, html(Strategy.STRUCTURED_DATA), Strategy.STRUCTURED_DATA);
         verify(htmlCleaner, never()).processWithStrategy(any(), any(), any());
@@ -107,7 +108,7 @@ class RecipePageScreenTest {
         RecipePageScreen.Verdict verdict = screen.screen(RAW, URL);
 
         assertThat(((RecipePageScreen.Use) verdict).judgement().strategy()).isEqualTo(Strategy.SECTION_BASED);
-        verify(jev, times(1)).ask(any(), anyMap());
+        verify(jev, times(1)).ask(anyString(), any(), anyMap());
     }
 
     @Test
@@ -150,7 +151,7 @@ class RecipePageScreenTest {
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Map<String, Object>> state = ArgumentCaptor.forClass(Map.class);
-        verify(jev, times(4)).ask(state.capture(), anyMap());
+        verify(jev, times(4)).ask(anyString(), state.capture(), anyMap());
         assertThat(state.getValue()).containsEntry("url", URL).containsEntry("text", "PAGE ");
     }
 
@@ -158,18 +159,18 @@ class RecipePageScreenTest {
     void stopsAskingOnceTheTimeBudgetIsSpent() {
         AtomicLong now = new AtomicLong();
         screen.nanoTime(now::get);
-        when(jev.ask(any(), anyMap())).thenAnswer(inv -> {
+        when(jev.ask(anyString(), any(), anyMap())).thenAnswer(inv -> {
             now.addAndGet(6_000_000_000L); // a 6 s answer
             return answers(0.1, 0.0, 0.9);
         });
 
         assertThat(screen.screen(RAW, URL)).isEqualTo(new RecipePageScreen.Undecided("time budget spent"));
-        verify(jev, times(1)).ask(any(), anyMap());
+        verify(jev, times(1)).ask(anyString(), any(), anyMap());
     }
 
     @Test
     void anyFailureFailsOpen() {
-        when(jev.ask(any(), anyMap())).thenThrow(new JevClient.JevException("429", null));
+        when(jev.ask(anyString(), any(), anyMap())).thenThrow(new JevClient.JevException("429", null));
 
         assertThat(screen.screen(RAW, URL)).isEqualTo(new RecipePageScreen.Undecided("screen error"));
         assertThat(meterRegistry.counter("recipe.page_screen", "verdict", "undecided", "strategy", "none")
@@ -207,7 +208,7 @@ class RecipePageScreenTest {
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Map<String, ?>> questions = ArgumentCaptor.forClass(Map.class);
-        verify(jev).ask(any(), questions.capture());
+        verify(jev).ask(anyString(), any(), questions.capture());
         assertThat(questions.getValue()).containsOnlyKeys("complete", "ingredients", "steps");
         @SuppressWarnings("unchecked")
         Map<String, Object> ingredients = (Map<String, Object>) questions.getValue().get("ingredients");
@@ -227,7 +228,7 @@ class RecipePageScreenTest {
 
     /** Jev's answers when the text it sees starts with {@code prefix}. */
     private void answer(String prefix, double complete, double noIngredients, double steps) {
-        lenient().when(jev.ask(argThat(state -> state instanceof Map<?, ?> m
+        lenient().when(jev.ask(anyString(), argThat(state -> state instanceof Map<?, ?> m
                         && String.valueOf(m.get("text")).startsWith(prefix)), anyMap()))
                 .thenReturn(answers(complete, noIngredients, steps));
     }

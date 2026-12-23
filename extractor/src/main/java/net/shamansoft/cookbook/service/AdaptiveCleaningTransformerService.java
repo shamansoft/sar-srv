@@ -1,5 +1,6 @@
 package net.shamansoft.cookbook.service;
 
+import net.shamansoft.cookbook.usage.SaveEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.shamansoft.cookbook.html.HtmlCleaner;
@@ -74,11 +75,13 @@ public class AdaptiveCleaningTransformerService implements Transformer {
             }
             case RecipePageScreen.Use use -> {
                 initial = use.cleaned();
+                SaveEvent.current().cleaned(initial.strategyUsed(), "jev");
                 log.info("HTML cleaning chosen by Jev - URL: {}, {}", sourceUrl, initial.metricsMessage());
             }
             case RecipePageScreen.Undecided undecided -> {
                 // Initial clean using the full cascade (picks the best strategy)
                 initial = htmlCleaner.process(rawHtml, sourceUrl);
+                SaveEvent.current().cleaned(initial.strategyUsed(), "cascade");
                 log.info("Initial HTML cleaning - URL: {}, {} ({})", sourceUrl, initial.metricsMessage(),
                         undecided.reason());
             }
@@ -113,6 +116,7 @@ public class AdaptiveCleaningTransformerService implements Transformer {
 
             boolean cacheable = result.cacheable();
             HtmlCleaner.Results retryClean = htmlCleaner.processWithStrategy(rawHtml, sourceUrl, nextStrategy);
+            SaveEvent.current().adaptiveRetry(retryClean.strategyUsed());
             result = extract(retryClean, sourceUrl);
 
             if (result.isRecipe()) {
@@ -146,6 +150,7 @@ public class AdaptiveCleaningTransformerService implements Transformer {
      */
     @Override
     public Response transformMarkdown(String markdown, String sourceUrl) {
+        SaveEvent.current().markdown();
         log.info("Skipping HTML cleaning for Markdown content - URL: {}, {} chars", sourceUrl, markdown.length());
         return innerTransformer.transformMarkdown(markdown, sourceUrl);
     }

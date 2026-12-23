@@ -1,5 +1,6 @@
 package net.shamansoft.cookbook.service.gemini;
 
+import net.shamansoft.cookbook.usage.ModelCall;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -52,6 +53,20 @@ public class GeminiClient {
         Objects.requireNonNull(geminiRequest, "geminiRequest cannot be null");
         Objects.requireNonNull(clazz, "clazz cannot be null");
 
+        ModelCall call = ModelCall.start("gemini", modelOverride != null ? modelOverride : model,
+                geminiRequest.getPurpose());
+        GeminiResponse<T> result = null;
+        try {
+            result = send(geminiRequest, clazz, modelOverride, call);
+            return result;
+        } finally {
+            boolean success = result != null && result.code() == GeminiResponse.Code.SUCCESS;
+            call.finish(result != null ? result.code().name() : "ERROR", success);
+        }
+    }
+
+    private <T> GeminiResponse<T> send(GeminiRequest geminiRequest, Class<T> clazz, String modelOverride,
+                                       ModelCall call) {
         String requestUrl = modelOverride != null
                 ? "/models/%s:generateContent".formatted(modelOverride)
                 : this.url;
@@ -66,6 +81,7 @@ public class GeminiClient {
                     .retrieve()
                     .body(JsonNode.class);
         } catch (RestClientResponseException e) {
+            call.httpStatus(e.getStatusCode().value());
             log.error("Gemini API HTTP error: {} - {}", e.getStatusCode(), e.getResponseBodyAsString());
             return GeminiResponse.failure(GeminiResponse.Code.OTHER,
                     "Gemini API error: " + e.getStatusCode() + " - " + e.getMessage());
@@ -79,6 +95,9 @@ public class GeminiClient {
                 response != null && response.has("candidates"));
         if (response != null) {
             log.debug("Full Gemini response: {}", response.toPrettyString());
+            JsonNode usage = response.path("usageMetadata");
+            call.tokens(usage.path("promptTokenCount").asInt(0), usage.path("cachedContentTokenCount").asInt(0),
+                    usage.path("candidatesTokenCount").asInt(0), usage.path("thoughtsTokenCount").asInt(0));
         }
 
         // A blocked prompt comes back with promptFeedback and usually no candidates
@@ -95,6 +114,7 @@ public class GeminiClient {
             JsonNode candidate = response.get("candidates").get(0);
 
             String finishReason = candidate.path("finishReason").asText("");
+            call.finishReason(finishReason);
             log.debug("Gemini finishReason: {}", finishReason);
             if (!finishReason.isEmpty() && !"STOP".equals(finishReason)) {
                 log.warn("Gemini response may be incomplete - finishReason: {}", finishReason);

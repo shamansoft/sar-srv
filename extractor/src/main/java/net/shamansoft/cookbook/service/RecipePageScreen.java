@@ -1,5 +1,6 @@
 package net.shamansoft.cookbook.service;
 
+import net.shamansoft.cookbook.usage.SaveEvent;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
 import net.shamansoft.cookbook.client.JevClient;
@@ -85,14 +86,17 @@ public class RecipePageScreen {
 
     public Verdict screen(String rawHtml, String url) {
         if (!enabled || rawHtml == null || rawHtml.isBlank()) {
+            SaveEvent.current().screen("disabled");
             return new Undecided("screen disabled");
         }
         Verdict verdict;
         try {
             verdict = judge(rawHtml, url, nanoTime.getAsLong() + timeBudgetNanos);
+            SaveEvent.current().screen(verdict.name());
         } catch (RuntimeException e) {
             log.warn("Jev page screen failed, extracting without it - URL: {}: {}", url, e.toString());
             verdict = new Undecided("screen error");
+            SaveEvent.current().screen("error");
         }
         meterRegistry.counter("recipe.page_screen", "verdict", verdict.name(), "strategy", verdict.strategy())
                 .increment();
@@ -138,7 +142,7 @@ public class RecipePageScreen {
         Map<String, Object> state = new LinkedHashMap<>();
         state.put("url", url);
         state.put("text", text);
-        JevClient.Answers answers = jev.ask(state, QUESTIONS);
+        JevClient.Answers answers = jev.ask("screen", state, QUESTIONS);
         Map<String, Double> ingredients = answers.probabilities(INGREDIENTS);
         Judgement judgement = new Judgement(strategy, answers.noul(COMPLETE), answers.choice(INGREDIENTS),
                 ingredients.getOrDefault(NO_INGREDIENTS, 0.0), answers.noul(STEPS), truncated, text.length(),

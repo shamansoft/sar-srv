@@ -1,5 +1,6 @@
 package net.shamansoft.cookbook.service;
 
+import net.shamansoft.cookbook.usage.SaveEvent;
 import lombok.extern.slf4j.Slf4j;
 import net.shamansoft.cookbook.html.PageContent;
 import net.shamansoft.cookbook.service.gemini.GeminiRestTransformer;
@@ -71,6 +72,7 @@ public class ValidatingTransformerService implements Transformer {
         }
 
         if (maxRetries == 0) {
+            SaveEvent.current().validation("skipped", 0);
             log.info("Validation disabled (recipe.llm.retry=0), returning raw Recipes without validation");
             List<Recipe> processed = initialResponse.recipes().stream()
                     .map(r -> postProcessor.process(r, sourceUrl))
@@ -94,6 +96,7 @@ public class ValidatingTransformerService implements Transformer {
                     .map(r -> postProcessor.process(r, sourceUrl))
                     .toList();
             logSuccess(processed, 0);
+            SaveEvent.current().validation("first_pass", 0);
             return Response.withRawResponse(true, confidence, processed, rawLlmResponse);
         }
 
@@ -114,6 +117,7 @@ public class ValidatingTransformerService implements Transformer {
                     : geminiTransformer.transformWithFeedback(htmlContent, firstFailing, batch.allErrors());
 
             if (!retryResponse.isRecipe()) {
+                SaveEvent.current().validation("flipped", 0);
                 log.warn("Gemini changed decision after validation feedback (attempt {}/{}): Content is NOT a recipe",
                         attempt, maxRetries);
                 return retryResponse.notCacheable();  // contradicts its first answer: no reliable verdict
@@ -129,6 +133,7 @@ public class ValidatingTransformerService implements Transformer {
                         .map(r -> postProcessor.process(r, sourceUrl))
                         .toList();
                 logSuccess(processed, attempt);
+                SaveEvent.current().validation("after_feedback", 0);
                 return Response.withRawResponse(true, confidence, processed, rawLlmResponse);
             }
 
@@ -138,6 +143,7 @@ public class ValidatingTransformerService implements Transformer {
 
         // Partial success: if some recipes are valid after all retries, return them
         if (!batch.validRecipes().isEmpty()) {
+            SaveEvent.current().validation("partial", currentRecipes.size() - batch.validRecipes().size());
             log.warn("PARTIAL SUCCESS after {} retries: {}/{} recipes valid. Returning valid subset.",
                     maxRetries, batch.validRecipes().size(), currentRecipes.size());
             List<Recipe> processed = batch.validRecipes().stream()
@@ -146,6 +152,7 @@ public class ValidatingTransformerService implements Transformer {
             return Response.withRawResponse(true, confidence, processed, rawLlmResponse);
         }
 
+        SaveEvent.current().validation("failed", currentRecipes.size());
         log.error("VALIDATION FAILED after {} retry attempt(s). Final error:\n{}", maxRetries, batch.allErrors());
         return Response.notRecipe(confidence).notCacheable();
     }

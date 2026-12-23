@@ -1,5 +1,6 @@
 package net.shamansoft.cookbook.service.gemini;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -25,6 +26,9 @@ public class GeminiRequest {
     @JsonProperty
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private Content systemInstruction;
+    /** What the call is for ({@code extract}, {@code feedback}, ...), recorded in its usage event; never sent. */
+    @JsonIgnore
+    private String purpose;
 
     @Builder
     @NoArgsConstructor

@@ -1,5 +1,8 @@
 package net.shamansoft.cookbook.service;
 
+import net.shamansoft.cookbook.usage.SaveEvent;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.boot.test.system.CapturedOutput;
 import net.shamansoft.cookbook.exception.UrlFetchException;
 import net.shamansoft.cookbook.html.HtmlExtractor;
 import net.shamansoft.cookbook.html.PageContent;
@@ -500,5 +503,21 @@ class RecipeServiceExtractionCacheTest {
                 List.of(),
                 List.of(new Instruction(null, "Mix", null, null, null)),
                 null, null, null);
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    @DisplayName("the save event names the cache outcome")
+    void saveEventNamesTheCacheOutcome(CapturedOutput output) throws Exception {
+        cached(RecipeStoreService.CachedRecipes.valid(List.of(cachedRecipe), "fp", RECENT_EXTRACTION));
+        SaveEvent.record("url", () -> service.createOrGetCached(URL, lazyPage()));
+
+        when(recipeStoreService.findCachedRecipes(KEY)).thenReturn(Optional.empty());
+        extractionReturns(Transformer.Response.recipe(freshRecipe));
+        SaveEvent.record("page", () -> service.createOrGetCached(URL, providedPage()));
+
+        assertThat(output.getOut().lines().filter(l -> l.contains("\"event\":\"save\"")))
+                .satisfiesExactly(l -> assertThat(l).contains("\"cache\":\"hit_fresh\""),
+                        l -> assertThat(l).contains("\"cache\":\"miss\""));
     }
 }

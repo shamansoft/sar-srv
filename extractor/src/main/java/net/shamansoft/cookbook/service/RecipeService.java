@@ -1,5 +1,6 @@
 package net.shamansoft.cookbook.service;
 
+import net.shamansoft.cookbook.usage.SaveEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.shamansoft.cookbook.client.GoogleDrive;
@@ -102,8 +103,10 @@ public class RecipeService {
         }
 
         StorageProvider provider = storageProviderResolver.resolve(storage.type());
+        SaveEvent.current().phase(SaveEvent.Phase.BILLING);
         String pageKey = PageKey.forUrl(urlKeyService, url);
         PageSaveBilling.PageSave save = pageSaveBilling.begin(userId, pageKey);
+        SaveEvent.current().phase(SaveEvent.Phase.EXTRACT);
 
         CachedExtraction extraction;
         try {
@@ -120,6 +123,7 @@ public class RecipeService {
 
         if (transformerResponse.isRecipe()) {
             List<Recipe> recipes = withCacheExtractedAt(transformerResponse.recipes(), extraction.extractedAt());
+            SaveEvent.current().phase(SaveEvent.Phase.STORE);
             List<RecipeItemResult> uploadedRecipes = recipePageSaver.save(
                     save, provider, storage, pageKey, title, recipes);
             responseBuilder.recipes(uploadedRecipes);
@@ -134,6 +138,7 @@ public class RecipeService {
             }
         } else {
             save.release();
+            SaveEvent.current().outcome("not_recipe", 0);
             log.info("Content is not a recipe. Skipping storage - URL: {}", url);
         }
 
@@ -153,9 +158,12 @@ public class RecipeService {
 
         StorageProvider provider = storageProviderResolver.resolve(storage.type());
 
+        SaveEvent.current().phase(SaveEvent.Phase.BILLING);
+        SaveEvent.current().pageSource("description");
         String plainDescription = decompressContent(description, compression);
         String pageKey = PageKey.forContent(plainDescription);
         PageSaveBilling.PageSave save = pageSaveBilling.begin(userId, pageKey);
+        SaveEvent.current().phase(SaveEvent.Phase.EXTRACT);
 
         List<Recipe> recipes;
         try {
@@ -164,6 +172,7 @@ public class RecipeService {
             save.release();
             throw e;
         }
+        SaveEvent.current().phase(SaveEvent.Phase.STORE);
         List<RecipeItemResult> uploadedRecipes = recipePageSaver.save(save, provider, storage, pageKey, title, recipes);
 
         RecipeResponse.RecipeResponseBuilder responseBuilder = RecipeResponse.builder()
@@ -219,6 +228,7 @@ public class RecipeService {
         if (cached.isPresent()) {
             RecipeStoreService.CachedRecipes hit = cached.get();
             if (!source.provided() && hit.isFresh(clock)) {
+                SaveEvent.current().cache("hit_fresh");
                 log.debug("Cache HIT (extracted {}, no page provided) for URL key: {}", hit.extractedAt(), urlKey);
                 return CachedExtraction.fromCache(hit);
             }
@@ -226,6 +236,7 @@ public class RecipeService {
                 PageContent page = source.load();
                 String fingerprint = pageFingerprintService.fingerprint(page);
                 if (hit.matches(fingerprint) && hit.isFresh(clock)) {
+                    SaveEvent.current().cache("hit_unchanged");
                     log.debug("Cache HIT (page fingerprint matches) for URL key: {}", urlKey);
                     return CachedExtraction.fromCache(hit);
                 }
@@ -234,6 +245,7 @@ public class RecipeService {
                 return refresh(url, urlKey, hit, source, page, fingerprint);
             } catch (IOException | RuntimeException e) {
                 // A failed refresh must not lose the cached extraction; the entry stays as it was
+                SaveEvent.current().cache("stale_served");
                 log.warn("Could not refresh the cache entry - serving the cached extraction. URL: {}, error: {}",
                         url, e.toString());
                 return CachedExtraction.fromCache(hit);
@@ -241,6 +253,7 @@ public class RecipeService {
         }
 
         // Cache miss — load the page, then extract
+        SaveEvent.current().cacheMiss();
         PageContent page = source.load();
         String fingerprint = pageFingerprintService.fingerprint(page);
         Instant extractedAt = clock.instant();
@@ -260,9 +273,11 @@ public class RecipeService {
         Instant extractedAt = clock.instant();
         var response = transform(url, urlKey, page);
         if (hit.valid() && !response.isRecipe() && (!response.cacheable() || !source.checked(page))) {
+            SaveEvent.current().cache("stale_served");
             log.warn("No reliable not-a-recipe verdict for the changed page - keeping the cached extraction. URL: {}", url);
             return CachedExtraction.fromCache(hit);
         }
+        SaveEvent.current().cache("refreshed");
         store(url, urlKey, page, fingerprint, extractedAt, response);
         return new CachedExtraction(response, extractedAt, false);
     }
