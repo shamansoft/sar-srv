@@ -1,6 +1,7 @@
 package net.shamansoft.cookbook.service;
 
 import org.junit.jupiter.params.provider.CsvSource;
+import net.shamansoft.cookbook.exception.InvalidUrlException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -277,6 +278,13 @@ class UrlKeyServiceTest {
         assertThat(PageKey.forUrl(urlKeyService, url)).isEqualTo(pageKey);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"http://bad host/", "about:blank"})
+    @DisplayName("Should report a string that is no URL as such")
+    void shouldRejectWhatIsNoUrl(String url) {
+        assertThatThrownBy(() -> urlKeyService.generateUrlKey(url)).isInstanceOf(InvalidUrlException.class);
+    }
+
     /** Browsers leave these characters raw in {@code window.location.href}; java.net.URI rejects them. */
     @ParameterizedTest
     @CsvSource(delimiter = ' ', quoteCharacter = '~', value = {
@@ -290,6 +298,7 @@ class UrlKeyServiceTest {
             "https://site.com/r?a[]=1|2 https://site.com/r?a[]=1%7C2",
             "https://site.com/r?id=7#a#b https://site.com/r?id=7",
             "https://site.com/r?id=7#:~:text={x} https://site.com/r?id=7",
+            "~ https://site.com/pie ~ https://site.com/pie",
             "https://SITE.com/r?t=a|b&utm_source=x|y https://site.com/r?t=a%7Cb",
     })
     @DisplayName("Should give a URL with raw characters the key of its percent-encoded form")

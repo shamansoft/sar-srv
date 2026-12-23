@@ -439,6 +439,20 @@ class RecipeServiceExtractionCacheTest {
         }
 
         @Test
+        @DisplayName("an unreliable verdict on the changed page keeps and returns the valid entry")
+        void unreliableVerdictKeepsEntry() throws IOException {
+            cached(RecipeStoreService.CachedRecipes.valid(List.of(cachedRecipe), "fp-old", RECENT_EXTRACTION));
+            pageFingerprint("fp-new");
+            extractionReturns(Transformer.Response.notRecipe(0.9).notCacheable());
+
+            var result = service.createOrGetCached(URL, providedPage());
+
+            assertThat(result.response().recipes()).containsExactly(cachedRecipe);
+            assertThat(result.extractedAt()).isEqualTo(RECENT_EXTRACTION);
+            verifyEntryUnchanged();
+        }
+
+        @Test
         @DisplayName("a checked HTML fetch that shows no recipe replaces the entry with the verdict")
         void checkedReloadNotRecipeReplacesEntry() throws IOException {
             cached(oldEntry);

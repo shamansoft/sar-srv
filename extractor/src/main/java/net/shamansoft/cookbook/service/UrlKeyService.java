@@ -59,6 +59,8 @@ public class UrlKeyService {
             return hash;
         } catch (InvalidUrlException e) {
             throw e;
+        } catch (URISyntaxException e) {
+            throw new InvalidUrlException(e);
         } catch (Exception e) {
             log.error("Failed to generate URL key for URL: {}", url, e);
             throw new RuntimeException("Failed to generate URL key", e);
