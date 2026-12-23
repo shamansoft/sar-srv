@@ -211,8 +211,8 @@ Defined in sar-infra `monitoring/` and applied by hand (see its README). At most
 - a save that timed out (504), or any 5xx from another `/v1/` endpoint. A save that ends in another 5xx without an event,
   such as a crash of the instance, sends no email.
 
-Billing budgets of $1 and $5 a month exist on the billing account. There is no uptime check: it would keep the instance awake, and the health
-endpoint tests neither Gemini nor Drive.
+Billing budgets of $1 and $5 a month exist on the billing account. There is no uptime check: it would keep the instance
+awake, and the health endpoint tests neither Gemini nor Drive.
 
 ## Dashboards
 
@@ -252,15 +252,7 @@ Keep metric labels low-cardinality:
 
 ### 2. Log Retention
 
-Configure log retention policies:
-
-```bash
-# Set retention to 30 days
-gcloud logging sinks update _Default \
-  --log-filter='resource.type="cloud_run_revision"' \
-  --retention-days=30 \
-  --project=kukbuk-tf
-```
+The `_Default` bucket keeps logs 30 days. Usage events are also kept 400 days in the `usage-events` bucket.
 
 ## Troubleshooting Workflows
 
@@ -296,78 +288,16 @@ gcloud logging sinks update _Default \
    # Then trigger a deploy: gh workflow run deploy.yml -R shamansoft/sar-infra
    ```
 
-## Notifications (Optional - Not Yet Implemented)
-
-### Recommended Notification Channels
-
-1. **Slack** - For team notifications
-2. **Email** - For less urgent alerts
-3. **PagerDuty** - For critical production issues
-4. **GitHub** - For deployment events
-
-### Example: Slack Notification on Deployment
-
-Add to GitHub Actions workflow:
-
-```yaml
-- name: Notify Slack on Success
-  if: success()
-  uses: slackapi/slack-github-action@v1
-  with:
-    webhook-url: ${{ secrets.SLACK_WEBHOOK }}
-    payload: |
-      {
-        "text": "✅ Deployment v${{ steps.version.outputs.VERSION }} succeeded",
-        "blocks": [
-          {
-            "type": "section",
-            "text": {
-              "type": "mrkdwn",
-              "text": "*Deployment Successful*\n\nVersion: `${{ steps.version.outputs.VERSION }}`\nService: cookbook\nURL: ${{ steps.deploy.outputs.URL }}"
-            }
-          }
-        ]
-      }
-
-- name: Notify Slack on Failure
-  if: failure()
-  uses: slackapi/slack-github-action@v1
-  with:
-    webhook-url: ${{ secrets.SLACK_WEBHOOK }}
-    payload: |
-      {
-        "text": "❌ Deployment failed",
-        "blocks": [
-          {
-            "type": "section",
-            "text": {
-              "type": "mrkdwn",
-              "text": "*Deployment Failed*\n\nWorkflow: ${{ github.workflow }}\nRun: ${{ github.run_id }}"
-            }
-          }
-        ]
-      }
-```
-
 ## Cost Monitoring
 
 ### Track Cloud Run Costs
 
 ```bash
-# View billing for Cloud Run
+# Find the billing account
 gcloud billing accounts list
 
-# View current month costs
-gcloud alpha billing budgets list --billing-account=BILLING_ACCOUNT_ID
-
-# Set up cost alert (recommended)
-gcloud alpha billing budgets create \
-  --billing-account=BILLING_ACCOUNT_ID \
-  --display-name="Cloud Run Monthly Budget" \
-  --budget-amount=100USD \
-  --threshold-rule=percent=50 \
-  --threshold-rule=percent=90 \
-  --threshold-rule=percent=100
+# List the existing budgets ($1 and $5 a month)
+gcloud billing budgets list --billing-account=BILLING_ACCOUNT_ID
 ```
 
 ### Cost Optimization Tips

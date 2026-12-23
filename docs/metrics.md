@@ -209,7 +209,7 @@ curl "http://localhost:8080/actuator/metrics/html.preprocessing.ingredient_card?
 - `lines_differ`: the card's line count differs from the JSON-LD's (the model's components stay)
 - `no_groups`: the card has no group heading (the model's components stay)
 
-Each save also logs one `Card sections - URL: …, outcome: …` line, so the share can be read from Cloud Logging
+Each save also logs one `Card sections - URL: …, outcome: …` line, so the share can be read from Cloud Logging.
 On the 50 samples (2026-10-18): applied 11, no_groups 25, no_card 7,
 lines_differ 4. Flag: `recipe.jsonld-sections.enabled` (`RECIPE_JSONLD_SECTIONS_ENABLED`, default true).
 

@@ -53,7 +53,6 @@ dependencies {
     implementation(libs.apache.httpcore5)
     implementation(libs.apache.httpcore5.h2)
 
-
     // SLF4J Simple Logging for native compatibility
     implementation(libs.slf4j.api)
     implementation(libs.slf4j.simple)
