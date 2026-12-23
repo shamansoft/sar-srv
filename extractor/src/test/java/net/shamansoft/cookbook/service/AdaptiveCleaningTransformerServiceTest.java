@@ -317,4 +317,22 @@ class AdaptiveCleaningTransformerServiceTest {
                 List.of(new Instruction(1, "Mix", null, null, null)),
                 null, null, null);
     }
+
+    @Test
+    @DisplayName("A not-a-recipe answer after an uncacheable attempt is not cacheable either")
+    void transform_uncacheableAttemptMakesTheVerdictUncacheable() {
+        when(htmlCleaner.process(RAW_HTML, SOURCE_URL))
+                .thenReturn(buildCleanerResult(CLEANED_HTML, Strategy.STRUCTURED_DATA));
+        when(htmlCleaner.processWithStrategy(RAW_HTML, SOURCE_URL, Strategy.SECTION_BASED))
+                .thenReturn(buildCleanerResult(RAW_HTML, Strategy.SECTION_BASED));
+        when(innerTransformer.transform(CLEANED_HTML, SOURCE_URL))
+                .thenReturn(new Transformer.Response(false, 0.9, List.of(), null, false));
+        when(innerTransformer.transform(RAW_HTML, SOURCE_URL)).thenReturn(Transformer.Response.notRecipe(0.1));
+
+        Transformer.Response result = service.transform(RAW_HTML, SOURCE_URL);
+
+        assertThat(result.isRecipe()).isFalse();
+        assertThat(result.confidence()).isEqualTo(0.1);
+        assertThat(result.cacheable()).isFalse();
+    }
 }

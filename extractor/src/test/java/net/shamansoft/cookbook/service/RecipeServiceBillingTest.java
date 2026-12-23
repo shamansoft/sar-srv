@@ -1,5 +1,8 @@
 package net.shamansoft.cookbook.service;
 
+import net.shamansoft.cookbook.exception.InvalidUrlException;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.ParameterizedTest;
 import net.shamansoft.cookbook.dto.StorageInfo;
 import net.shamansoft.cookbook.dto.StorageType;
 import net.shamansoft.cookbook.entitlement.EntitlementException;
@@ -115,5 +118,15 @@ class RecipeServiceBillingTest {
                 .hasMessage("model down");
         verify(billing).begin(USER, PageKey.forContent("2 eggs"));
         verify(save).release();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"not a url", "foo", "example.com/pie", "https://", "https:///pie", "http://bad host/",
+            "mailto:a@b.c", "about:blank", "localhost:8080/pie"})
+    void aStringThatIsNoUrlIsRejectedBeforeBilling(String url) {
+        assertThatThrownBy(() -> service.createRecipe(USER, url, "<html/>", null, "Pie"))
+                .isInstanceOf(InvalidUrlException.class);
+
+        verifyNoInteractions(billing, transformer);
     }
 }

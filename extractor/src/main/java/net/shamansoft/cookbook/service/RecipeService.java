@@ -209,8 +209,9 @@ public class RecipeService {
      * re-save too.
      * <p>
      * A stale entry is also returned unchanged, with nothing written, when the refresh fails (the page load, the
-     * fingerprint or the extraction throws), or when a valid entry would be replaced by a not-a-recipe verdict from
-     * a page that was not checked for blocking (a plain fetch, or markdown.new output).
+     * fingerprint or the extraction throws), or when a valid entry would be replaced by a not-a-recipe verdict that
+     * is not reliable ({@link Transformer.Response#cacheable()}) or comes from a page that was not checked for
+     * blocking (a plain fetch, or markdown.new output).
      */
     CachedExtraction createOrGetCached(String url, PageSource source) throws IOException {
         String urlKey = urlKeyService.generateUrlKey(url);
@@ -251,15 +252,15 @@ public class RecipeService {
     /**
      * Re-extracts a page whose cache entry is stale and replaces the entry. A valid entry is kept, and returned,
      * when the new extraction finds no recipe on a page SAR loaded without a blocked-page check (or as Markdown):
-     * such a page may be a challenge or error page rather than a page without a recipe.
+     * such a page may be a challenge or error page rather than a page without a recipe. The same goes for a verdict
+     * that is not reliable ({@link Transformer.Response#cacheable()}).
      */
     private CachedExtraction refresh(String url, String urlKey, RecipeStoreService.CachedRecipes hit,
                                      PageSource source, PageContent page, String fingerprint) {
         Instant extractedAt = clock.instant();
         var response = transform(url, urlKey, page);
-        if (hit.valid() && !response.isRecipe() && !source.checked(page)) {
-            log.warn("Reloaded page shows no recipe but was not checked for blocking - keeping the cached "
-                    + "extraction. URL: {}", url);
+        if (hit.valid() && !response.isRecipe() && (!response.cacheable() || !source.checked(page))) {
+            log.warn("No reliable not-a-recipe verdict for the changed page - keeping the cached extraction. URL: {}", url);
             return CachedExtraction.fromCache(hit);
         }
         store(url, urlKey, page, fingerprint, extractedAt, response);
@@ -280,7 +281,7 @@ public class RecipeService {
             recipeStoreService.storeValidRecipes(urlKey, url, response.recipes(), fingerprint, extractedAt);
             log.debug("Cached {} recipe(s) for URL key: {}", response.recipes().size(), urlKey);
         } else if (!response.cacheable()) {
-            log.info("Jev page screen found no recipe - not caching. URL: {}", url);
+            log.info("No reliable not-a-recipe verdict - not caching. URL: {}", url);
         } else if (page.isMarkdown()) {
             // markdown.new output can be a challenge or error page we failed to detect; caching the
             // verdict by URL would also block POST /v1/recipes with the real HTML from the extension.

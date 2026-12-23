@@ -61,7 +61,8 @@ public class AdaptiveCleaningTransformerService implements Transformer {
      *
      * @param rawHtml   raw HTML content (not pre-cleaned)
      * @param sourceUrl the source URL of the recipe
-     * @return the transformed result; may contain multiple recipes
+     * @return the transformed result; may contain multiple recipes. A "not a recipe" result is cacheable only if
+     * every attempt's was
      */
     @Override
     public Response transform(String rawHtml, String sourceUrl) {
@@ -110,12 +111,16 @@ public class AdaptiveCleaningTransformerService implements Transformer {
             log.info("Adaptive cleaning retry: confidence={:.2f} >= threshold={:.2f}, trying {} strategy for URL: {}",
                     result.confidence(), confidenceThreshold, nextStrategy, sourceUrl);
 
+            boolean cacheable = result.cacheable();
             HtmlCleaner.Results retryClean = htmlCleaner.processWithStrategy(rawHtml, sourceUrl, nextStrategy);
             result = extract(retryClean, sourceUrl);
 
             if (result.isRecipe()) {
                 log.info("Recipe found after {} strategy for URL: {}", nextStrategy, sourceUrl);
                 return result;
+            }
+            if (!cacheable) {
+                result = result.notCacheable();
             }
 
             if (result.confidence() < confidenceThreshold) {

@@ -237,17 +237,13 @@ class EntitlementEndToEndTest {
         verify(driveService).uploadRecipeYaml(any(), any(), any(), any(), any());
     }
 
-    /**
-     * Before page billing, an unparsable URL failed in UrlKeyService with a RuntimeException and the
-     * generic handler answered 500 (after the aspect had already charged quota). It still answers 500,
-     * now before any billing call.
-     */
+    /** A string that is no URL is refused before any billing call. */
     @Test
-    void aMalformedUrlKeepsItsPreviousStatusAndIsNotBilled() {
+    void aMalformedUrlIsABadRequestAndIsNotBilled() {
         ResponseEntity<Map> response = post("http://bad host/recipe");
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
-        assertThat(response.getBody()).containsEntry("error", "Internal Server Error");
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody()).containsEntry("error", "Invalid URL");
         verify(store, never()).reserve(any(), any(), any(), anyLong(), anyLong());
         verify(transformer, never()).transform(anyString(), anyString());
     }

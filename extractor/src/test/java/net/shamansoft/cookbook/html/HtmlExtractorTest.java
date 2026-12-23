@@ -1,5 +1,6 @@
 package net.shamansoft.cookbook.html;
 
+import com.sun.net.httpserver.HttpServer;
 import net.shamansoft.cookbook.exception.BlockedPageException;
 import net.shamansoft.cookbook.exception.UrlFetchException;
 import org.junit.jupiter.api.BeforeEach;
@@ -11,8 +12,11 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.io.IOException;
+import java.net.InetSocketAddress;
 import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -278,5 +282,36 @@ class HtmlExtractorTest {
         htmlExtractor.fetchWithFallback(URL);
 
         verify(recipeUrlCheck, never()).worthFetching(anyString());
+    }
+
+    // ---- URLs with characters browsers leave raw ----------------------------
+
+    /** What the fetchers send for {@code /100%-rye?tags=a|b}: the request line must hold no raw characters. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void fetchesUrlWithRawCharacters(boolean urlOnly) throws Exception {
+        AtomicReference<String> requested = new AtomicReference<>();
+        HttpServer server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+        server.createContext("/", exchange -> {
+            requested.set(exchange.getRequestURI().toString());
+            byte[] bytes = ("<html><body><h1>Rye bread</h1>" + "<p>1 cup flour, mix and bake</p>".repeat(60)
+                    + "</body></html>").getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "text/html; charset=utf-8");
+            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+        server.start();
+        try {
+            HtmlExtractor extractor = new HtmlExtractor(new HtmlFetcher(), markdownFetcher, recipeUrlCheck, true);
+            String url = "http://localhost:" + server.getAddress().getPort() + "/100%-rye?tags=a|b&q={x}&off=5%";
+
+            String html = urlOnly ? extractor.fetchWithFallback(url).content() : extractor.extractHtml(url, null);
+
+            assertThat(html).contains("Rye bread");
+            assertThat(requested.get()).isEqualTo("/100%25-rye?tags=a%7Cb&q=%7Bx%7D&off=5%25");
+        } finally {
+            server.stop(0);
+        }
     }
 }

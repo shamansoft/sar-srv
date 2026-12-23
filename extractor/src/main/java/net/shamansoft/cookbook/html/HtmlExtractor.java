@@ -44,7 +44,7 @@ public class HtmlExtractor {
             return html;
         }
         log.debug("No HTML provided, fetching from URL: {}", url);
-        return htmlFetcher.fetch(url);
+        return htmlFetcher.fetch(PageUrl.fetchable(url));
     }
 
     /**
@@ -53,7 +53,8 @@ public class HtmlExtractor {
      *
      * @throws UrlFetchException if the page cannot be fetched either way
      */
-    public PageContent fetchWithFallback(String url) {
+    public PageContent fetchWithFallback(String pageUrl) {
+        String url = PageUrl.fetchable(pageUrl);
         Exception directError;
         try {
             return PageContent.html(htmlFetcher.fetchUsable(url));

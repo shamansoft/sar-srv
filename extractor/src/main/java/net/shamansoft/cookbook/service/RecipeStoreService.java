@@ -74,7 +74,7 @@ public class RecipeStoreService {
      * Looks up cached recipes by URL key.
      *
      * @return present with {@link CachedRecipes} if the URL was previously processed,
-     *         empty if not cached (triggers fresh extraction)
+     *         empty if not cached or if a valid entry holds no readable recipe (triggers fresh extraction)
      */
     public Optional<CachedRecipes> findCachedRecipes(String urlKey) {
         if (urlKey == null || urlKey.isEmpty()) {
@@ -104,7 +104,7 @@ public class RecipeStoreService {
 
                         StoredRecipe stored = result.get();
                         log.debug("Found stored recipe for URL key: {}", urlKey);
-                        return Optional.of(toCachedRecipes(stored));
+                        return toCachedRecipes(stored);
                     })
                     .orTimeout(lookupTimeoutMs, TimeUnit.MILLISECONDS)
                     .exceptionally(throwable -> {
@@ -136,6 +136,10 @@ public class RecipeStoreService {
      */
     public void storeValidRecipes(String urlKey, String url, List<Recipe> recipes, String pageFingerprint,
                                   Instant extractedAt) {
+        if (recipes.isEmpty()) {
+            log.warn("No recipes to cache for URL key: {}", urlKey);
+            return;
+        }
         String json = serializeRecipes(recipes);
         if (json != null) {
             storeEntry(urlKey, url, json, true, pageFingerprint, extractedAt);
@@ -213,12 +217,16 @@ public class RecipeStoreService {
         }
     }
 
-    private CachedRecipes toCachedRecipes(StoredRecipe stored) {
+    private Optional<CachedRecipes> toCachedRecipes(StoredRecipe stored) {
         if (!stored.isValid()) {
-            return CachedRecipes.invalid(stored.getPageFingerprint(), stored.effectiveExtractedAt());
+            return Optional.of(CachedRecipes.invalid(stored.getPageFingerprint(), stored.effectiveExtractedAt()));
         }
         List<Recipe> recipes = deserializeRecipes(stored.getRecipesJson());
-        return CachedRecipes.valid(recipes, stored.getPageFingerprint(), stored.effectiveExtractedAt());
+        if (recipes.isEmpty()) {
+            log.warn("Cached entry holds no readable recipe, treating it as a miss. URL key: {}", stored.getContentHash());
+            return Optional.empty();
+        }
+        return Optional.of(CachedRecipes.valid(recipes, stored.getPageFingerprint(), stored.effectiveExtractedAt()));
     }
 
     private String serializeRecipes(List<Recipe> recipes) {

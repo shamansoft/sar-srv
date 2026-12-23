@@ -64,6 +64,7 @@ class ValidatingTransformerServiceTest {
 
         // Then
         assertFalse(result.isRecipe());
+        assertTrue(result.cacheable());
         assertNull(result.recipe());
         verify(geminiTransformer, times(1)).transform(html, sourceUrl);
         verifyNoInteractions(validationService);
@@ -171,6 +172,7 @@ class ValidatingTransformerServiceTest {
 
         // Then
         assertFalse(result.isRecipe(), "Should return as non-recipe after exhausting retries");
+        assertFalse(result.cacheable(), "A failed validation says nothing about the page");
         assertNull(result.recipe());
         verify(geminiTransformer, times(1)).transform(html, sourceUrl);
         verify(geminiTransformer, times(3)).transformWithFeedback(eq(html), any(Recipe.class), anyString());
@@ -202,6 +204,7 @@ class ValidatingTransformerServiceTest {
 
         // Then
         assertFalse(result.isRecipe());
+        assertFalse(result.cacheable(), "Two contradicting answers are not a reliable verdict");
         assertNull(result.recipe());
         verify(geminiTransformer, times(1)).transform(html, sourceUrl);
         verify(geminiTransformer, times(1)).transformWithFeedback(eq(html), eq(invalidRecipe), eq("Error"));
