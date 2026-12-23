@@ -7,6 +7,7 @@ import net.shamansoft.cookbook.entitlement.FirestoreRecipeSaveBilling.Authorizat
 import net.shamansoft.cookbook.entitlement.FirestoreRecipeSaveBilling.EntryType;
 import net.shamansoft.cookbook.entitlement.FirestoreRecipeSaveBilling.Funding;
 import net.shamansoft.cookbook.exception.DatabaseUnavailableException;
+import net.shamansoft.cookbook.exception.SaveInProgressException;
 import org.springframework.stereotype.Service;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -150,7 +151,7 @@ public class PageSaveBilling {
         // Contention, not a billing failure: one WARN, no ERROR line, still counted and refused with 503.
         log.warn("Another save of this page for userId={} is still running; refusing this one", userId);
         record(EntitlementOutcome.BILLING_UNAVAILABLE);
-        throw new DatabaseUnavailableException("Another save of this page is still running");
+        throw new SaveInProgressException("Another save of this page is still running");
     }
 
     private DatabaseUnavailableException unavailable(String step, String userId, Exception e) {

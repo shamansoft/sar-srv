@@ -1,5 +1,6 @@
 package net.shamansoft.cookbook.usage;
 
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import tools.jackson.databind.node.JsonNodeFactory;
@@ -13,8 +14,9 @@ import tools.jackson.databind.node.ObjectNode;
  * The line is built as a Jackson tree, so the native image needs no reflection hints.
  * <p>
  * Events must not hold personal data: no user id, email, URL, host or exception message. The trace links an event to
- * its request log and the other lines of the request.
+ * its request log. The application's own text lines have no trace; find them by time.
  */
+@Slf4j
 final class UsageLog {
 
     static final String INFO = "INFO";
@@ -31,7 +33,16 @@ final class UsageLog {
         return JsonNodeFactory.instance.objectNode().put("event", name);
     }
 
+    /** Never throws: it runs after the save, whose result must reach the caller. */
     static void print(ObjectNode event, String severity) {
+        try {
+            write(event, severity);
+        } catch (RuntimeException e) {
+            log.warn("Could not print a usage event: {}", e.toString());
+        }
+    }
+
+    private static void write(ObjectNode event, String severity) {
         event.put("severity", severity);
         String trace = trace(System.getenv("GOOGLE_CLOUD_PROJECT"), traceHeader());
         if (trace != null) {

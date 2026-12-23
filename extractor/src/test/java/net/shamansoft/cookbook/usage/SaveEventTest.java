@@ -1,6 +1,7 @@
 package net.shamansoft.cookbook.usage;
 
 import net.shamansoft.cookbook.client.ClientException;
+import net.shamansoft.cookbook.exception.SaveInProgressException;
 import net.shamansoft.cookbook.exception.StorageNotConnectedException;
 import net.shamansoft.cookbook.exception.UrlFetchException;
 import net.shamansoft.cookbook.html.strategy.Strategy;
@@ -9,6 +10,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.context.request.RequestContextHolder;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -102,6 +106,40 @@ class SaveEventTest {
         assertThat(events(output, "save")).extracting(e -> e.path("outcome").asString())
                 .containsExactly("fetch_failed", "storage_not_connected");
         assertThat(events(output, "save")).allMatch(e -> e.path("severity").asString().equals("WARNING"));
+    }
+
+    @Test
+    void storageErrorsTheUserMustFixDoNotAlert(CapturedOutput output) {
+        assertThat(outcomeOf(output, SaveEvent.Phase.STORE, storageFailure(401))).isEqualTo("storage_not_connected");
+        assertThat(outcomeOf(output, SaveEvent.Phase.STORE, storageFailure(409))).isEqualTo("storage_rejected");
+        assertThat(outcomeOf(output, SaveEvent.Phase.INPUT, new IllegalArgumentException())).isEqualTo("invalid_request");
+        assertThat(outcomeOf(output, SaveEvent.Phase.BILLING, new SaveInProgressException("x"))).isEqualTo("save_in_progress");
+        assertThat(events(output, "save")).allMatch(e -> e.path("severity").asString().equals("WARNING"));
+
+        assertThat(outcomeOf(output, SaveEvent.Phase.STORE, storageFailure(503))).isEqualTo("storage_error");
+    }
+
+    private static ClientException storageFailure(int status) {
+        return new ClientException("x", HttpClientErrorException.create(
+                HttpStatusCode.valueOf(status), "", HttpHeaders.EMPTY, new byte[0], null));
+    }
+
+    @Test
+    void recipesLostToValidationAreNotANonRecipePage(CapturedOutput output) {
+        SaveEvent.record("page", () -> {
+            SaveEvent.current().validation("failed", 1);
+            SaveEvent.current().outcome("not_recipe", 0);
+            return null;
+        });
+        SaveEvent.record("page", () -> {
+            SaveEvent.current().validation("failed", 1);
+            SaveEvent.current().adaptiveRetry(Strategy.FALLBACK);
+            SaveEvent.current().outcome("not_recipe", 0);
+            return null;
+        });
+
+        assertThat(events(output, "save")).extracting(e -> e.path("outcome").asString())
+                .containsExactly("empty_result", "not_recipe");
     }
 
     @Test

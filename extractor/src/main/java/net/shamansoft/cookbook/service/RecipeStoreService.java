@@ -155,6 +155,8 @@ public class RecipeStoreService {
         String json = serializeRecipes(recipes);
         if (json != null) {
             storeEntry(urlKey, url, json, true, pageFingerprint, extractedAt);
+        } else if (enabled) {
+            SaveEvent.current().cacheWriteFailed();
         }
     }
 

@@ -103,8 +103,9 @@ public class RecipeService {
         }
 
         StorageProvider provider = storageProviderResolver.resolve(storage.type());
-        SaveEvent.current().phase(SaveEvent.Phase.BILLING);
+        SaveEvent.current().phase(SaveEvent.Phase.INPUT);
         String pageKey = PageKey.forUrl(urlKeyService, url);
+        SaveEvent.current().phase(SaveEvent.Phase.BILLING);
         PageSaveBilling.PageSave save = pageSaveBilling.begin(userId, pageKey);
         SaveEvent.current().phase(SaveEvent.Phase.EXTRACT);
 
@@ -158,10 +159,11 @@ public class RecipeService {
 
         StorageProvider provider = storageProviderResolver.resolve(storage.type());
 
-        SaveEvent.current().phase(SaveEvent.Phase.BILLING);
+        SaveEvent.current().phase(SaveEvent.Phase.INPUT);
         SaveEvent.current().pageSource("description");
         String plainDescription = decompressContent(description, compression);
         String pageKey = PageKey.forContent(plainDescription);
+        SaveEvent.current().phase(SaveEvent.Phase.BILLING);
         PageSaveBilling.PageSave save = pageSaveBilling.begin(userId, pageKey);
         SaveEvent.current().phase(SaveEvent.Phase.EXTRACT);
 

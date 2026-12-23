@@ -17,12 +17,12 @@ has no event. After a Cloud Run timeout (300 s) the event may come late or never
 | Field | Values |
 |---|---|
 | `endpoint` | `page` (HTML from the extension), `url`, `custom` |
-| `outcome` | `saved`, `unchanged` (re-grab, nothing written), `not_recipe`; the user's or page's problem: `quota_denied`, `storage_not_connected`, `fetch_failed`, `extraction_failed`; ours: `empty_result` (a recipe page that gave no recipe), `model_error`, `storage_error`, `database_unavailable`, `error` |
-| `cache` | `hit_fresh` (younger than three months, page not loaded), `hit_unchanged` (page loaded, same fingerprint), `refreshed` (stale, extracted again), `stale_served` (the refresh failed), `miss`, `lookup_failed` (Firestore error or timeout), `disabled`, `none` |
-| `cache_write_failed` | the extraction was not cached |
+| `outcome` | `saved`, `unchanged` (re-grab, nothing written), `not_recipe`; the user's or page's problem: `quota_denied`, `storage_not_connected`, `storage_rejected` (403, 404 or 409: disk full, folder deleted), `fetch_failed`, `extraction_failed`, `invalid_request`, `save_in_progress` (another save of the page still runs); ours: `empty_result` (the model saw a recipe, but none was usable), `model_error`, `storage_error`, `database_unavailable`, `error` |
+| `cache` | `hit_fresh` (younger than three months, page not loaded), `hit_unchanged` (page loaded, same fingerprint), `refreshed` (stale, extracted again), `stale_served` (the refresh failed, or found no recipe on an unchecked page), `miss`, `lookup_failed` (Firestore error or timeout), `disabled`, `none` |
+| `cache_write_failed` | writing the entry failed |
 | `page_source` | `provided`, `direct`, `direct_unchecked` (no blocked-page check), `markdown_new`, `description`, `none` |
-| `screen` | Jev's verdict: `use`, `not_recipe`, `undecided`, `error`, `disabled`, `none` |
-| `strategy_first`, `strategy_final` | cleaning sent to Gemini first and last: `STRUCTURED_DATA`, `SECTION_BASED`, `CONTENT_FILTER`, `FALLBACK`, `DISABLED`, `MARKDOWN`, `none` (no extraction) |
+| `screen` | Jev's verdict: `use`, `not_recipe`, `undecided`, `error`, `disabled` (or a blank page), `none` |
+| `strategy_first`, `strategy_final` | cleaning sent to Gemini first and last: `STRUCTURED_DATA`, `SECTION_BASED`, `CONTENT_FILTER`, `FALLBACK`, `DISABLED`, `MARKDOWN`, `none` (no page cleaned, `custom` included) |
 | `strategy_by` | who chose the first one: `jev`, `cascade`, `none` |
 | `adaptive_retries` | extra cleanings tried because Gemini suspected a recipe |
 | `validation` | `first_pass`, `after_feedback`, `partial`, `failed`, `flipped` (no longer a recipe after feedback), `skipped`, `none` |
@@ -30,14 +30,15 @@ has no event. After a Cloud Run timeout (300 s) the event may come late or never
 | `model_calls`, `tokens_in`, `tokens_out` | totals over the save's Gemini and Jev calls |
 | `duration_ms`, `error_class` | `error_class` only when the save threw |
 
-A **cache hit** is `hit_fresh` or `hit_unchanged`: only those skip the model.
+A **cache hit** is `hit_fresh` or `hit_unchanged`: the entry was still good, so nothing was extracted. On `stale_served` the
+source, strategy and validation fields describe the discarded attempt.
 
 ## `model_call`: one per HTTP call, retries included
 
 | Field | Values |
 |---|---|
 | `provider`, `model` | `gemini` or `jev`, and the model id |
-| `purpose` | Gemini: `extract`, `feedback` (validation errors sent back), `description`, each with `_retry` after an empty or cut-off answer. Jev: `screen`, `url_check` |
+| `purpose` | Gemini: `extract`, `feedback` (validation errors sent back), `description`; `extract_retry` and `description_retry` after an empty or cut-off answer. Jev: `screen`, `url_check` |
 | `outcome` | Gemini: `SUCCESS`, `BLOCKED`, `NO_CONTENT`, `TRUNCATED`, `PARSE_ERROR`, `OTHER`. Jev: `SUCCESS`, `FAILED` |
 | `prompt_tokens`, `cached_tokens`, `output_tokens`, `thinking_tokens` | as billed; `cached_tokens` is part of `prompt_tokens`. Jev reports only prompt tokens |
 | `latency_ms`, `finish_reason`, `http_status` | `http_status` only on an HTTP error |
@@ -50,7 +51,8 @@ may fix. Keep it that way when adding a value.
 
 ## Rules for changing events
 
-- No personal data: no user id, email, URL, host or exception message. To find the page behind an event, follow its trace.
+- No personal data: no user id, email, URL, host or exception message. The trace leads to the request log; to find the page,
+  read the application's text lines around the event's timestamp.
 - Build the line from Jackson nodes, as `UsageLog` does. A record would need native-image reflection hints.
 - `SaveEvent.current()` works only on the request's thread. Work on another thread hands its result back first
   (see `RecipeStoreService`).

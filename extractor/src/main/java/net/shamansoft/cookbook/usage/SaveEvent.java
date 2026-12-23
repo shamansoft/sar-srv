@@ -4,10 +4,12 @@ import net.shamansoft.cookbook.client.ClientException;
 import net.shamansoft.cookbook.entitlement.EntitlementException;
 import net.shamansoft.cookbook.exception.DatabaseUnavailableException;
 import net.shamansoft.cookbook.exception.ExtractionFailedException;
+import net.shamansoft.cookbook.exception.SaveInProgressException;
 import net.shamansoft.cookbook.exception.StorageNotConnectedException;
 import net.shamansoft.cookbook.exception.UrlFetchException;
 import net.shamansoft.cookbook.exception.UserNotFoundException;
 import net.shamansoft.cookbook.html.strategy.Strategy;
+import org.springframework.web.client.RestClientResponseException;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
@@ -21,11 +23,11 @@ import java.util.Set;
 public final class SaveEvent {
 
     /** How far the save got; decides what an unexpected exception means. */
-    public enum Phase { CONNECT, BILLING, EXTRACT, STORE }
+    public enum Phase { CONNECT, INPUT, BILLING, EXTRACT, STORE }
 
     private static final ScopedValue<SaveEvent> CURRENT = ScopedValue.newInstance();
-    private static final Set<String> CALLER_OR_PAGE = Set.of("quota_denied", "storage_not_connected", "fetch_failed",
-            "extraction_failed");
+    private static final Set<String> CALLER_OR_PAGE = Set.of("quota_denied", "storage_not_connected", "storage_rejected",
+            "fetch_failed", "extraction_failed", "invalid_request", "save_in_progress");
     private static final Set<String> GOOD = Set.of("saved", "unchanged", "not_recipe");
 
     private final String endpoint;
@@ -76,7 +78,8 @@ public final class SaveEvent {
 
     /** {@code saved}, {@code unchanged}, {@code not_recipe} or {@code empty_result} (a recipe page, but no recipe). */
     public void outcome(String value, int recipeCount) {
-        outcome = value;
+        // The model saw a recipe but none passed validation: the user loses a recipe, unlike on a page without one
+        outcome = "not_recipe".equals(value) && "failed".equals(validation) ? "empty_result" : value;
         recipes = recipeCount;
     }
 
@@ -116,6 +119,8 @@ public final class SaveEvent {
     public void adaptiveRetry(Strategy strategy) {
         strategyFinal = strategy.name();
         adaptiveRetries++;
+        validation = null; // belongs to the previous cleaning
+        recipesDropped = 0;
     }
 
     /** Markdown is not cleaned. */
@@ -143,13 +148,32 @@ public final class SaveEvent {
             case EntitlementException _ -> "quota_denied";
             case StorageNotConnectedException _ -> "storage_not_connected";
             case UserNotFoundException _ -> "storage_not_connected";
+            case SaveInProgressException _ -> "save_in_progress";
             case DatabaseUnavailableException _ -> "database_unavailable";
             case UrlFetchException _ -> "fetch_failed";
             case ExtractionFailedException _ -> "extraction_failed";
             case ClientException _ when phase == Phase.EXTRACT -> "model_error";
             case IOException _ when phase == Phase.EXTRACT -> "fetch_failed";
-            default -> phase == Phase.STORE || phase == Phase.CONNECT ? "storage_error" : "error";
+            default -> switch (phase) {
+                case STORE, CONNECT -> storageOutcome(t);
+                case INPUT -> "invalid_request";
+                default -> "error";
+            };
         };
+    }
+
+    /** Access revoked, a full disk or a deleted folder is for the user to fix; anything else may be ours. */
+    private static String storageOutcome(Throwable error) {
+        for (Throwable t = error; t != null; t = t.getCause()) {
+            if (t instanceof RestClientResponseException http) {
+                return switch (http.getStatusCode().value()) {
+                    case 401 -> "storage_not_connected";
+                    case 403, 404, 409 -> "storage_rejected";
+                    default -> "storage_error";
+                };
+            }
+        }
+        return "storage_error";
     }
 
     private void print() {
