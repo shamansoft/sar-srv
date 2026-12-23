@@ -3,6 +3,9 @@ package net.shamansoft.cookbook.service;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.ParameterizedTest;
+import net.shamansoft.cookbook.usage.SaveEvent;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.boot.test.system.CapturedOutput;
 import net.shamansoft.cookbook.repository.RecipeRepository;
 import net.shamansoft.cookbook.repository.firestore.model.StoredRecipe;
 import net.shamansoft.recipe.model.Ingredient;
@@ -469,5 +472,24 @@ class RecipeStoreServiceTest {
         recipeStoreService.storeValidRecipes("hash", "https://example.com", List.of(), "fp", Instant.now());
 
         verify(repository, never()).save(any());
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    @DisplayName("a lookup that times out and a write that fails show in the save event, not as a plain miss")
+    void failuresReachTheSaveEvent(CapturedOutput output) {
+        enableStore();
+        ReflectionTestUtils.setField(recipeStoreService, "lookupTimeoutMs", 20);
+        when(repository.findByUrlKey("k")).thenReturn(new CompletableFuture<>());
+        when(repository.save(any())).thenReturn(CompletableFuture.failedFuture(new RuntimeException("down")));
+
+        SaveEvent.record("page", () -> {
+            recipeStoreService.findCachedRecipes("k");
+            SaveEvent.current().cacheMiss();
+            recipeStoreService.storeInvalidRecipe("k", "https://a.example", "fp", java.time.Instant.now());
+            return null;
+        });
+
+        assertThat(output.getOut()).contains("\"cache\":\"lookup_failed\"", "\"cache_write_failed\":true");
     }
 }

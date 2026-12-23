@@ -1,5 +1,7 @@
 package net.shamansoft.cookbook.service.gemini;
 
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.boot.test.system.CapturedOutput;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -487,5 +489,26 @@ class GeminiClientTest {
     // Test data class
     static class TestRecipe {
         public String title;
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void requestPrintsTokenUsageAndDoesNotSendThePurpose(CapturedOutput output) {
+        GeminiRequest request = createSampleRequest();
+        request.setPurpose("feedback");
+        setupSuccessfulRestClientMock("""
+                {
+                  "candidates": [{"content": {"parts": [{"text": "{\\"title\\": \\"T\\"}"}]}, "finishReason": "STOP"}],
+                  "usageMetadata": {"promptTokenCount": 1200, "cachedContentTokenCount": 800,
+                                    "candidatesTokenCount": 300, "thoughtsTokenCount": 7}
+                }
+                """);
+
+        geminiClient.request(request, TestRecipe.class);
+
+        assertThat(output.getOut()).contains("\"event\":\"model_call\"", "\"purpose\":\"feedback\"",
+                "\"outcome\":\"SUCCESS\"", "\"prompt_tokens\":1200", "\"cached_tokens\":800",
+                "\"output_tokens\":300", "\"thinking_tokens\":7", "\"finish_reason\":\"STOP\"");
+        assertThat(objectMapper.writeValueAsString(request)).doesNotContain("purpose");
     }
 }

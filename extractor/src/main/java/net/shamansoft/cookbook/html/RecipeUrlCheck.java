@@ -59,7 +59,7 @@ public class RecipeUrlCheck {
         String outcome;
         boolean fetch;
         try {
-            double recipe = jev.ask(Map.of("url", url), QUESTIONS).noul(QUESTION_ID);
+            double recipe = jev.ask("url_check", Map.of("url", url), QUESTIONS).noul(QUESTION_ID);
             fetch = recipe >= threshold;
             outcome = fetch ? "fetch" : "skip";
             log.info("Jev URL check - URL: {}, recipe page: {}, {}", url, String.format("%.2f", recipe),

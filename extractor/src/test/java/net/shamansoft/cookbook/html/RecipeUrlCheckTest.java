@@ -10,6 +10,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Map;
 
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.eq;
@@ -36,7 +37,7 @@ class RecipeUrlCheckTest {
     }
 
     private void jevSays(double recipe) {
-        when(jev.ask(eq(Map.of("url", URL)), anyMap())).thenReturn(new JevClient.Answers("jev-1.14.0",
+        when(jev.ask(anyString(), eq(Map.of("url", URL)), anyMap())).thenReturn(new JevClient.Answers("jev-1.14.0",
                 Map.of(RecipeUrlCheck.QUESTION_ID, Map.of("type", "noul", "noul", recipe)), 40));
     }
 
@@ -58,7 +59,7 @@ class RecipeUrlCheckTest {
 
     @Test
     void fetchesWhenJevFails() {
-        when(jev.ask(anyMap(), anyMap())).thenThrow(new JevClient.JevException("timeout", null));
+        when(jev.ask(anyString(), anyMap(), anyMap())).thenThrow(new JevClient.JevException("timeout", null));
 
         assertThat(check(true, "key").worthFetching(URL)).isTrue();
         assertThat(meterRegistry.counter("recipe.url_check", "outcome", "error").count()).isEqualTo(1.0);

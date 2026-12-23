@@ -27,14 +27,7 @@ cookbook:
     oauth-id: "${COOKBOOK_GOOGLE_OAUTH_ID:REMOVE_LATER}"
     oauth-secret: "${COOKBOOK_GOOGLE_OAUTH_SECRET:REMOVE_LATER}"
 
-# TODO: Re-enable Stackdriver metrics for Cloud Run monitoring
-# management:
-#   metrics:
-#     export:
-#       stackdriver:
-#         enabled: true
-#         project-id: "${FIRESTORE_PROJECT_ID}"
-#         step: 1m
+# Metrics leave the service as log events, not through a Micrometer registry (docs/metrics.md)
 
 # Logging configuration for GCP
 logging:

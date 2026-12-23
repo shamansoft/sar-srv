@@ -53,9 +53,6 @@ dependencies {
     implementation(libs.apache.httpcore5)
     implementation(libs.apache.httpcore5.h2)
 
-    // TODO: Re-enable Stackdriver metrics for GCP monitoring
-    // implementation(libs.micrometer.registry.stackdriver)
-
     // SLF4J Simple Logging for native compatibility
     implementation(libs.slf4j.api)
     implementation(libs.slf4j.simple)
@@ -97,6 +94,7 @@ tasks.named<org.springframework.boot.gradle.tasks.bundling.BootJar>("bootJar") {
 }
 
 tasks.named<JavaExec>("bootRun") {
+    systemProperty("org.slf4j.simpleLogger.log.net.shamansoft", "DEBUG")
     doFirst {
         val runtime = javaLauncher.get().metadata.javaRuntimeVersion
         check(Runtime.Version.parse(runtime) >= Runtime.Version.parse("25.0.5.1")) {

@@ -27,42 +27,8 @@ This document describes monitoring, logging, and alerting for the cookbook servi
 
 ### Cloud Run Health Checks
 
-**Configured in OpenTofu** (`shamansoft/sar-infra` — `cloudrun.tf`):
-
-```hcl
-resource "google_cloud_run_service" "cookbook" {
-  # ...
-
-  template {
-    spec {
-      containers {
-        # Startup probe
-        startup_probe {
-          http_get {
-            path = "/actuator/health"
-            port = 8080
-          }
-          initial_delay_seconds = 10
-          period_seconds        = 3
-          timeout_seconds       = 2
-          failure_threshold     = 10
-        }
-
-        # Liveness probe (automatic for HTTP serving)
-        liveness_probe {
-          http_get {
-            path = "/actuator/health"
-            port = 8080
-          }
-          period_seconds    = 10
-          timeout_seconds   = 2
-          failure_threshold = 3
-        }
-      }
-    }
-  }
-}
-```
+Configured in sar-infra `cloudrun.tf`: a **startup probe** on `/actuator/health` (first check after 2 s, then every
+second, up to 60 times). There is no liveness probe.
 
 ### Manual Health Check
 
@@ -92,6 +58,8 @@ Spring Boot Actuator provides several health endpoints:
 | `/actuator/health/liveness` | Liveness check | Public |
 | `/actuator/health/readiness` | Readiness check | Public |
 | `/actuator/info` | Application info | Public |
+
+No other endpoint is exposed in production: `/actuator` needs no login.
 
 ## Logging
 
@@ -154,27 +122,18 @@ The application uses standard log levels:
 | INFO | Normal operations | Recipe extracted successfully |
 | DEBUG | Detailed debugging info | Request payload: {...} |
 
-### Structured Logging
+### Log Format
 
-Logs are structured as JSON for better parsing:
+Application logs are plain text from slf4j-simple, at INFO in production. Cloud Logging gives them **no severity**, so
+`severity>=ERROR` matches only failed requests and usage events. To find application errors, search the text:
 
-```json
-{
-  "timestamp": "2025-11-14T10:30:00.123Z",
-  "severity": "INFO",
-  "message": "Recipe extraction completed",
-  "labels": {
-    "version": "0.6.5",
-    "service": "cookbook"
-  },
-  "httpRequest": {
-    "requestMethod": "POST",
-    "requestUrl": "/api/extract",
-    "status": 200,
-    "latency": "1.234s"
-  }
-}
+```bash
+gcloud logging read 'resource.type="cloud_run_revision" AND textPayload:"] ERROR "' --project=kukbuk-tf --freshness=1d
 ```
+
+An ERROR line is not always a fault of ours: a caller with a bad token logs one too.
+
+Usage events are JSON lines with a severity and a trace: see [metrics.md](../metrics.md).
 
 ### Useful Log Queries
 
@@ -193,13 +152,6 @@ gcloud logging read "resource.type=cloud_run_revision \
   AND httpRequest.latency>\"5.0s\"" \
   --project=kukbuk-tf \
   --limit=20
-```
-
-**Search logs by request ID**:
-```bash
-gcloud logging read "resource.type=cloud_run_revision \
-  AND jsonPayload.requestId=\"abc123\"" \
-  --project=kukbuk-tf
 ```
 
 ### Infrastructure Deployment Logs
@@ -232,31 +184,9 @@ View in [Cloud Console → Cloud Run → cookbook → Metrics](https://console.c
 - Cold start count
 - Cold start latency
 
-### Custom Metrics (Recommended)
+### Usage Metrics
 
-Consider adding custom metrics using Micrometer (Spring Boot):
-
-```java
-@Component
-public class RecipeMetrics {
-    private final MeterRegistry registry;
-
-    public RecipeMetrics(MeterRegistry registry) {
-        this.registry = registry;
-    }
-
-    public void recordExtraction(String language, boolean success) {
-        registry.counter("recipe.extractions",
-            "language", language,
-            "success", String.valueOf(success)
-        ).increment();
-    }
-
-    public void recordExtractionTime(Duration duration) {
-        registry.timer("recipe.extraction.time").record(duration);
-    }
-}
-```
+Cache hits, model use, cleaning strategies and save results: see [metrics.md](../metrics.md).
 
 ### View Metrics with gcloud
 
@@ -272,100 +202,17 @@ gcloud monitoring time-series list \
   --project=kukbuk-tf
 ```
 
-## Alerts (Not Yet Implemented)
+## Alerts
 
-**Recommended alerts to set up:**
+Defined in sar-infra `monitoring/` and applied by hand (see its README). At most one email per hour, for:
 
-### Critical Alerts
+- a usage event with severity `ERROR`: a storage write failed, the model key or quota is broken, or a recipe page gave no
+  recipe;
+- a save that timed out (504), or any 5xx from another `/v1/` endpoint. A save that ends in another 5xx without an event,
+  such as a crash of the instance, sends no email.
 
-1. **Service Down**
-   - Condition: Health check fails for 5 consecutive minutes
-   - Notification: Immediate (PagerDuty, SMS)
-
-2. **High Error Rate**
-   - Condition: 5xx errors > 5% of requests in 10 minutes
-   - Notification: Immediate (PagerDuty, Slack)
-
-3. **Service Unavailable**
-   - Condition: No requests processed for 15 minutes
-   - Notification: Immediate
-
-### Warning Alerts
-
-4. **Elevated Latency**
-   - Condition: p95 latency > 5 seconds for 10 minutes
-   - Notification: Slack, Email
-
-5. **High Memory Usage**
-   - Condition: Memory > 90% for 15 minutes
-   - Notification: Slack, Email
-
-6. **High CPU Usage**
-   - Condition: CPU > 80% for 15 minutes
-   - Notification: Slack, Email
-
-7. **Deployment Failed**
-   - Condition: GitHub Actions workflow fails
-   - Notification: Slack, Email
-
-### Setting Up Alerts with gcloud
-
-**Example: Create error rate alert**:
-
-```bash
-# Create notification channel (Slack)
-gcloud alpha monitoring channels create \
-  --display-name="Ops Slack Channel" \
-  --type=slack \
-  --channel-labels=url=WEBHOOK_URL \
-  --project=kukbuk-tf
-
-# Create alert policy
-gcloud alpha monitoring policies create \
-  --notification-channels=CHANNEL_ID \
-  --display-name="High Error Rate" \
-  --condition-display-name="5xx errors > 5%" \
-  --condition-threshold-value=5.0 \
-  --condition-threshold-duration=600s \
-  --condition-filter='resource.type="cloud_run_revision" AND metric.type="run.googleapis.com/request_count" AND metric.label.response_code_class="5xx"' \
-  --project=kukbuk-tf
-```
-
-### Alert Configuration in Terraform (Future)
-
-```hcl
-resource "google_monitoring_notification_channel" "slack" {
-  display_name = "Ops Slack Channel"
-  type         = "slack"
-
-  labels = {
-    url = var.slack_webhook_url
-  }
-}
-
-resource "google_monitoring_alert_policy" "high_error_rate" {
-  display_name = "High 5xx Error Rate"
-  combiner     = "OR"
-
-  conditions {
-    display_name = "5xx errors > 5%"
-
-    condition_threshold {
-      filter          = "resource.type=\"cloud_run_revision\" AND metric.type=\"run.googleapis.com/request_count\" AND metric.label.response_code_class=\"5xx\""
-      duration        = "600s"
-      comparison      = "COMPARISON_GT"
-      threshold_value = 5.0
-
-      aggregations {
-        alignment_period   = "60s"
-        per_series_aligner = "ALIGN_RATE"
-      }
-    }
-  }
-
-  notification_channels = [google_monitoring_notification_channel.slack.id]
-}
-```
+Billing budgets of $1 and $5 a month exist on the billing account. There is no uptime check: it would keep the instance
+awake, and the health endpoint tests neither Gemini nor Drive.
 
 ## Dashboards
 
@@ -382,20 +229,10 @@ Shows:
 - Instance count
 - Error rates
 
-### Custom Dashboard (Recommended)
+### Save-A-Recipe Dashboard
 
-Create a custom Cloud Monitoring dashboard:
-
-1. Go to [Cloud Monitoring → Dashboards](https://console.cloud.google.com/monitoring/dashboards)
-2. Create new dashboard
-3. Add charts for:
-   - Request rate
-   - Error rate
-   - Latency (p50, p95, p99)
-   - Active instances
-   - Memory usage
-   - CPU usage
-   - Deployment events
+[Cloud Monitoring → Dashboards](https://console.cloud.google.com/monitoring/dashboards?project=kukbuk-tf) →
+"Save-A-Recipe": cache outcomes, cleaning strategies, model calls and tokens, save results, failed events.
 
 ### GitHub Actions Dashboard
 
@@ -407,53 +244,15 @@ Monitor CI/CD pipeline:
 
 ## Observability Best Practices
 
-### 1. Correlation IDs
-
-Add request IDs to correlate logs across services:
-
-```java
-@Component
-public class RequestIdFilter implements Filter {
-    @Override
-    public void doFilter(ServletRequest request, ServletResponse response, FilterChain chain) {
-        String requestId = UUID.randomUUID().toString();
-        MDC.put("requestId", requestId);
-        response.setHeader("X-Request-ID", requestId);
-        chain.doFilter(request, response);
-        MDC.clear();
-    }
-}
-```
-
-### 2. Trace Sampling
-
-For detailed request tracing, consider Cloud Trace:
-
-```yaml
-# application.yaml
-spring:
-  sleuth:
-    sampler:
-      probability: 0.1  # Sample 10% of requests
-```
-
-### 3. Metrics Cardinality
+### 1. Metrics Cardinality
 
 Keep metric labels low-cardinality:
 - ✅ Good: `language=en`, `status=success`
 - ❌ Bad: `user_id=12345`, `url=/api/recipes/abc123`
 
-### 4. Log Retention
+### 2. Log Retention
 
-Configure log retention policies:
-
-```bash
-# Set retention to 30 days
-gcloud logging sinks update _Default \
-  --log-filter='resource.type="cloud_run_revision"' \
-  --retention-days=30 \
-  --project=kukbuk-tf
-```
+The `_Default` bucket keeps logs 30 days. Usage events are also kept 400 days in the `usage-events` bucket.
 
 ## Troubleshooting Workflows
 
@@ -489,78 +288,16 @@ gcloud logging sinks update _Default \
    # Then trigger a deploy: gh workflow run deploy.yml -R shamansoft/sar-infra
    ```
 
-## Notifications (Optional - Not Yet Implemented)
-
-### Recommended Notification Channels
-
-1. **Slack** - For team notifications
-2. **Email** - For less urgent alerts
-3. **PagerDuty** - For critical production issues
-4. **GitHub** - For deployment events
-
-### Example: Slack Notification on Deployment
-
-Add to GitHub Actions workflow:
-
-```yaml
-- name: Notify Slack on Success
-  if: success()
-  uses: slackapi/slack-github-action@v1
-  with:
-    webhook-url: ${{ secrets.SLACK_WEBHOOK }}
-    payload: |
-      {
-        "text": "✅ Deployment v${{ steps.version.outputs.VERSION }} succeeded",
-        "blocks": [
-          {
-            "type": "section",
-            "text": {
-              "type": "mrkdwn",
-              "text": "*Deployment Successful*\n\nVersion: `${{ steps.version.outputs.VERSION }}`\nService: cookbook\nURL: ${{ steps.deploy.outputs.URL }}"
-            }
-          }
-        ]
-      }
-
-- name: Notify Slack on Failure
-  if: failure()
-  uses: slackapi/slack-github-action@v1
-  with:
-    webhook-url: ${{ secrets.SLACK_WEBHOOK }}
-    payload: |
-      {
-        "text": "❌ Deployment failed",
-        "blocks": [
-          {
-            "type": "section",
-            "text": {
-              "type": "mrkdwn",
-              "text": "*Deployment Failed*\n\nWorkflow: ${{ github.workflow }}\nRun: ${{ github.run_id }}"
-            }
-          }
-        ]
-      }
-```
-
 ## Cost Monitoring
 
 ### Track Cloud Run Costs
 
 ```bash
-# View billing for Cloud Run
+# Find the billing account
 gcloud billing accounts list
 
-# View current month costs
-gcloud alpha billing budgets list --billing-account=BILLING_ACCOUNT_ID
-
-# Set up cost alert (recommended)
-gcloud alpha billing budgets create \
-  --billing-account=BILLING_ACCOUNT_ID \
-  --display-name="Cloud Run Monthly Budget" \
-  --budget-amount=100USD \
-  --threshold-rule=percent=50 \
-  --threshold-rule=percent=90 \
-  --threshold-rule=percent=100
+# List the existing budgets ($1 and $5 a month)
+gcloud billing budgets list --billing-account=BILLING_ACCOUNT_ID
 ```
 
 ### Cost Optimization Tips

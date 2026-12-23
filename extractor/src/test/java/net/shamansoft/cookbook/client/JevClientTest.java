@@ -54,7 +54,7 @@ class JevClientTest {
                         """, org.springframework.test.json.JsonCompareMode.STRICT))
                 .andRespond(withSuccess(RESPONSE, MediaType.APPLICATION_JSON));
 
-        JevClient.Answers answers = client.ask(Map.of("text", "Pancakes"),
+        JevClient.Answers answers = client.ask("test", Map.of("text", "Pancakes"),
                 Map.of("complete", Map.of("type", "noul", "instructions", "Complete?")));
 
         server.verify();
@@ -72,7 +72,7 @@ class JevClientTest {
         server.expect(requestTo("https://api.typesafe.ai/v1/systemone"))
                 .andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS));
 
-        assertThatThrownBy(() -> client.ask("text", Map.of("q", Map.of("type", "noul"))))
+        assertThatThrownBy(() -> client.ask("test", "text", Map.of("q", Map.of("type", "noul"))))
                 .isInstanceOf(JevClient.JevException.class)
                 .hasMessageContaining("TypeSafe request failed");
     }
@@ -82,7 +82,7 @@ class JevClientTest {
         server.expect(requestTo("https://api.typesafe.ai/v1/systemone"))
                 .andRespond(withSuccess("{\"model\": \"jev-1.14.0\"}", MediaType.APPLICATION_JSON));
 
-        assertThatThrownBy(() -> client.ask("text", Map.of("q", Map.of("type", "noul"))))
+        assertThatThrownBy(() -> client.ask("test", "text", Map.of("q", Map.of("type", "noul"))))
                 .isInstanceOf(JevClient.JevException.class)
                 .hasMessageContaining("no answers");
     }
@@ -92,7 +92,7 @@ class JevClientTest {
         server.expect(requestTo("https://api.typesafe.ai/v1/systemone"))
                 .andRespond(withSuccess(RESPONSE, MediaType.APPLICATION_JSON));
 
-        JevClient.Answers answers = client.ask("text", Map.of("q", Map.of("type", "noul")));
+        JevClient.Answers answers = client.ask("test", "text", Map.of("q", Map.of("type", "noul")));
 
         assertThatThrownBy(() -> answers.noul("steps"))
                 .isInstanceOf(JevClient.JevException.class)

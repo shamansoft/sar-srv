@@ -546,7 +546,7 @@ Completed plans live in [docs/plans/completed/](docs/plans/completed/): prompt-i
 - [docs/deployment/rollback.md](docs/deployment/rollback.md) — rollback procedures (git revert, gcloud, sar-infra redeploy)
 - [docs/deployment/monitoring.md](docs/deployment/monitoring.md) — health checks, logs, metrics, alerts
 - [docs/deployment/production-readiness.md](docs/deployment/production-readiness.md) — Workload Identity, branch protection, security checklist
-- [docs/metrics.md](docs/metrics.md) — HTML-preprocessing metrics via Actuator/Micrometer
+- [docs/metrics.md](docs/metrics.md) — usage events (cache, model use, cleaning, save results), their severity rule, and local Micrometer counters
 
 ### Reference / setup
 - [docs/create-admin-instructions.md](docs/create-admin-instructions.md) — create an admin user (`admin:true` claim) and call the admin tier endpoint

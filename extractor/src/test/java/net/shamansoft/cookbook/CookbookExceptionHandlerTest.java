@@ -30,6 +30,8 @@ import javax.naming.AuthenticationException;
 import java.io.IOException;
 import java.time.Instant;
 
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -141,6 +143,34 @@ public class CookbookExceptionHandlerTest {
         ErrorResponse.ValidationError validationError = errorResponse.getValidationErrors().get(0);
         assertThat(validationError.getField()).isEqualTo("title");
         assertThat(validationError.getMessage()).isEqualTo("Title is required");
+    }
+
+    @Test
+    void unknownPathReturnsNotFoundInsteadOfServerError() {
+        when(httpServletRequest.getMethod()).thenReturn("GET");
+        when(httpServletRequest.getRequestURI()).thenReturn("/debug/anything");
+
+        var response = controller.handleNoResourceFound(
+                new org.springframework.web.servlet.resource.NoResourceFoundException(
+                        org.springframework.http.HttpMethod.GET, "/debug/anything", "debug/anything"),
+                httpServletRequest);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(response.getBody().getPath()).isEqualTo("/debug/anything");
+    }
+
+    @Test
+    void wrongMethodReturnsMethodNotAllowedWithAllowHeader() {
+        when(httpServletRequest.getMethod()).thenReturn("PUT");
+        when(httpServletRequest.getRequestURI()).thenReturn("/v1/recipes");
+
+        var response = controller.handleMethodNotSupported(
+                new org.springframework.web.HttpRequestMethodNotSupportedException("PUT", List.of("GET", "POST")),
+                httpServletRequest);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.METHOD_NOT_ALLOWED);
+        assertThat(response.getHeaders().getAllow())
+                .containsExactlyInAnyOrder(org.springframework.http.HttpMethod.GET, org.springframework.http.HttpMethod.POST);
     }
 
     @Test

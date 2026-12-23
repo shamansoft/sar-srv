@@ -50,7 +50,6 @@ spring-boot-starter-test = { module = "org.springframework.boot:spring-boot-star
 spring-boot-starter-restclient = { module = "org.springframework.boot:spring-boot-starter-restclient" }
 spring-boot-resttestclient = { module = "org.springframework.boot:spring-boot-resttestclient" }
 spring-boot-restclient = { module = "org.springframework.boot:spring-boot-restclient" }
-micrometer-registry-stackdriver = { module = "io.micrometer:micrometer-registry-stackdriver" }
 
 # HTTP Client (for RestClient connection pooling)
 apache-httpclient5 = { module = "org.apache.httpcomponents.client5:httpclient5", version.ref = "httpclient5" }

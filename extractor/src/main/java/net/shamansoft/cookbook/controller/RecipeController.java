@@ -1,5 +1,6 @@
 package net.shamansoft.cookbook.controller;
 
+import net.shamansoft.cookbook.usage.SaveEvent;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -192,13 +193,14 @@ public class RecipeController {
     )
             throws IOException {
 
-        log.info("Creating recipe for user: {} ({})", userEmail, userId);
+        log.info("Creating recipe for user: {}", userId);
         log.info("Processing recipe request - URL: {}, Title: {}, Has HTML: {}, Compression: {}",
                 request.url(),
                 request.title() != null ? request.title() : "Not Provided",
                 request.html() != null && !request.html().isEmpty(),
                 compression != null ? compression : Compression.BASE64_GZIP);
-        return recipeService.createRecipe(userId, request.url(), request.html(), compression, request.title());
+        return SaveEvent.record("page", () -> recipeService.createRecipe(
+                userId, request.url(), request.html(), compression, request.title()));
     }
 
     /**
@@ -222,13 +224,14 @@ public class RecipeController {
                                              @RequestAttribute("userEmail") String userEmail)
             throws IOException {
 
-        log.info("Creating custom recipe for user: {} ({})", userEmail, userId);
+        log.info("Creating custom recipe for user: {}", userId);
         log.info("Processing custom recipe - Title: {}, Has URL: {}, Description length: {}, Compression: {}",
                 request.title() != null ? request.title() : "Not Provided",
                 request.url() != null,
                 request.description().length(),
                 compression != null ? compression : Compression.NONE);
-        return recipeService.createRecipeFromDescription(userId, request.description(), request.title(), request.url(), compression);
+        return SaveEvent.record("custom", () -> recipeService.createRecipeFromDescription(
+                userId, request.description(), request.title(), request.url(), compression));
     }
 
     /**
@@ -251,9 +254,9 @@ public class RecipeController {
                                               @RequestAttribute("userEmail") String userEmail)
             throws IOException {
 
-        log.info("Creating recipe from URL for user: {} ({})", userEmail, userId);
+        log.info("Creating recipe from URL for user: {}", userId);
         log.info("Processing URL recipe request - URL: {}, Title: {}",
                 request.url(), request.title() != null ? request.title() : "Not Provided");
-        return recipeService.createRecipeFromUrl(userId, request.url(), request.title());
+        return SaveEvent.record("url", () -> recipeService.createRecipeFromUrl(userId, request.url(), request.title()));
     }
 }

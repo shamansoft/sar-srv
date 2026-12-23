@@ -1,5 +1,7 @@
 package net.shamansoft.cookbook.service;
 
+import java.util.concurrent.atomic.AtomicBoolean;
+import net.shamansoft.cookbook.usage.SaveEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.shamansoft.cookbook.repository.RecipeRepository;
@@ -83,16 +85,20 @@ public class RecipeStoreService {
         }
 
         if (!enabled) {
+            SaveEvent.current().cache("disabled");
             log.debug("Recipe store is disabled, skipping cache lookup for URL key: {}", urlKey);
             return Optional.empty();
         }
 
         log.debug("Looking up stored recipe for URL key: {}", urlKey);
 
+        // Set on the lookup's own threads, reported on this one: SaveEvent belongs to the request thread
+        AtomicBoolean failed = new AtomicBoolean();
         try {
             return repository.findByUrlKey(urlKey)
                     .handle((result, throwable) -> {
                         if (throwable != null) {
+                            failed.set(true);
                             log.error("Error retrieving stored recipe for URL key {}: {}", urlKey, throwable.getMessage(), throwable);
                             return Optional.<CachedRecipes>empty();
                         }
@@ -108,13 +114,19 @@ public class RecipeStoreService {
                     })
                     .orTimeout(lookupTimeoutMs, TimeUnit.MILLISECONDS)
                     .exceptionally(throwable -> {
+                        failed.set(true);
                         log.warn("Cache lookup timed out or failed for URL key {}: {}", urlKey, throwable.getMessage());
                         return Optional.empty();
                     })
                     .join();
         } catch (Exception e) {
+            failed.set(true);
             log.warn("Cache lookup failed for URL key {}: {}", urlKey, e.getMessage());
             return Optional.empty();
+        } finally {
+            if (failed.get()) {
+                SaveEvent.current().cache("lookup_failed");
+            }
         }
     }
 
@@ -143,6 +155,8 @@ public class RecipeStoreService {
         String json = serializeRecipes(recipes);
         if (json != null) {
             storeEntry(urlKey, url, json, true, pageFingerprint, extractedAt);
+        } else if (enabled) {
+            SaveEvent.current().cacheWriteFailed();
         }
     }
 
@@ -167,10 +181,12 @@ public class RecipeStoreService {
                 .version(0L)
                 .build();
 
+        AtomicBoolean failed = new AtomicBoolean();
         try {
             repository.save(recipe)
                     .handle((result, throwable) -> {
                         if (throwable != null) {
+                            failed.set(true);
                             log.error("Error storing recipe for URL key {}: {}", urlKey, throwable.getMessage(), throwable);
                         } else {
                             log.debug("Successfully stored recipe for URL key: {}", urlKey);
@@ -180,13 +196,19 @@ public class RecipeStoreService {
                     .orTimeout(saveTimeoutMs, TimeUnit.MILLISECONDS)
                     .handle((result, throwable) -> {
                         if (throwable != null) {
+                            failed.set(true);
                             log.warn("Cache save timed out or failed for URL key {}: {}", urlKey, throwable.getMessage());
                         }
                         return (Void) null;
                     })
                     .join();
         } catch (Exception e) {
+            failed.set(true);
             log.warn("Cache save failed for URL key {}: {}", urlKey, e.getMessage(), e);
+        } finally {
+            if (failed.get()) {
+                SaveEvent.current().cacheWriteFailed();
+            }
         }
     }
 

@@ -3,6 +3,7 @@ package net.shamansoft.cookbook.service.gemini;
 import net.shamansoft.cookbook.client.ClientException;
 import net.shamansoft.cookbook.exception.ExtractionFailedException;
 import net.shamansoft.cookbook.service.Transformer;
+import net.shamansoft.cookbook.usage.SaveEvent;
 import net.shamansoft.recipe.model.Ingredient;
 import net.shamansoft.recipe.model.Instruction;
 import net.shamansoft.recipe.model.Recipe;
@@ -12,6 +13,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import tools.jackson.core.JacksonException;
 
 import java.util.List;
@@ -555,6 +558,24 @@ class GeminiRestTransformerTest {
         assertThat(response.isRecipe()).isFalse();
         assertThat(response.confidence()).isEqualTo(0.3);
         assertThat(response.recipes()).isEmpty();
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void aRecipePageAnsweredWithoutARecipeAlerts(CapturedOutput output) throws JacksonException {
+        GeminiRequest request = new GeminiRequest();
+        when(requestBuilder.buildRequest("html")).thenReturn(request);
+        when(geminiClient.request(request, GeminiExtractionResult.class))
+                .thenReturn(GeminiResponse.success(new GeminiExtractionResult(true, 0.9, null, List.of()), "raw"));
+
+        SaveEvent.record("page", () -> {
+            transformer.transform("html", "https://example.com");
+            SaveEvent.current().outcome("not_recipe", 0);
+            return null;
+        });
+
+        assertThat(output.getOut()).contains("\"outcome\":\"empty_result\"", "\"validation\":\"empty\"",
+                "\"severity\":\"ERROR\"");
     }
 
     @Test

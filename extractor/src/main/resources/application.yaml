@@ -462,13 +462,7 @@ management:
   endpoints:
     web:
       exposure:
-        # Exposed actuator endpoints for monitoring and management
-        # Used by: Spring Boot Actuator framework (no explicit @Value usage)
-        # Available at: /actuator/{endpoint-name}
-        # - health: Application health status
-        # - httpexchanges: Recent HTTP request/response exchanges
-        # - env: Environment properties
-        # - info: Application information
-        # - firestore: Custom Firestore metrics endpoint
-        # - store-metrics: Custom recipe store metrics endpoint
-        include: health,httpexchanges,env,info,firestore,store-metrics
+        # Public in production: FirebaseAuthFilter lets every /actuator path through, so expose only what
+        # anyone may read. application-local.yaml adds env and metrics for local runs.
+        # The native image fixes this list at build time (AOT runs without the gcp profile).
+        include: health,info

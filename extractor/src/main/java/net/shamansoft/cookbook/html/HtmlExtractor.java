@@ -1,5 +1,6 @@
 package net.shamansoft.cookbook.html;
 
+import net.shamansoft.cookbook.usage.SaveEvent;
 import lombok.extern.slf4j.Slf4j;
 import net.shamansoft.cookbook.exception.BlockedPageException;
 import net.shamansoft.cookbook.exception.UrlFetchException;
@@ -40,9 +41,11 @@ public class HtmlExtractor {
      */
     public String extractHtml(String url, String html) throws IOException {
         if (html != null && !html.isBlank()) {
+            SaveEvent.current().pageSource("provided");
             log.debug("Using provided HTML - length: {} chars", html.length());
             return html;
         }
+        SaveEvent.current().pageSource("direct_unchecked");
         log.debug("No HTML provided, fetching from URL: {}", url);
         return htmlFetcher.fetch(PageUrl.fetchable(url));
     }
@@ -56,6 +59,7 @@ public class HtmlExtractor {
     public PageContent fetchWithFallback(String pageUrl) {
         String url = PageUrl.fetchable(pageUrl);
         Exception directError;
+        SaveEvent.current().pageSource("direct");
         try {
             return PageContent.html(htmlFetcher.fetchUsable(url));
         } catch (IOException | UrlFetchException e) {
@@ -72,6 +76,7 @@ public class HtmlExtractor {
             throw notARecipeLink(directError);
         }
 
+        SaveEvent.current().pageSource("markdown_new");
         log.info("Direct fetch blocked for URL: {} ({}), falling back to markdown.new", url, directError.getMessage());
         try {
             String markdown = markdownFetcher.fetch(url);

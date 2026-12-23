@@ -1,5 +1,6 @@
 package net.shamansoft.cookbook.service;
 
+import net.shamansoft.cookbook.usage.SaveEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.shamansoft.cookbook.dto.RecipeItemResult;
@@ -76,6 +77,7 @@ public class RecipePageSaver {
         try {
             if (recipes.isEmpty()) {
                 save.release();
+                SaveEvent.current().outcome("empty_result", 0);
                 return List.of();
             }
             List<Recipe> stamped = recipes.stream().map(this::withExtractionFacts).toList();
@@ -85,6 +87,7 @@ public class RecipePageSaver {
             if (existing.unchanged(stamped, now, reservedAt)) {
                 log.info("Re-grab of an unchanged page; returning {} existing file(s) without a charge", stamped.size());
                 save.release();
+                SaveEvent.current().outcome("unchanged", stamped.size());
                 return existing.results();
             }
             writes = planWrites(provider, storage, pageKey, fallbackTitle, stamped, existing);
@@ -108,6 +111,7 @@ public class RecipePageSaver {
             throw e;
         }
         save.spend();
+        SaveEvent.current().outcome("saved", results.size());
         return results;
     }
 

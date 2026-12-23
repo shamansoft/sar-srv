@@ -46,9 +46,8 @@ class SpringBoot4ConfigurationPropertiesTest {
     void actuatorEndpoints_areConfigured() {
         // Verify actuator endpoints configuration works in Spring Boot 4
         String exposedEndpoints = environment.getProperty("management.endpoints.web.exposure.include");
-        assertThat(exposedEndpoints).isNotNull();
-        assertThat(exposedEndpoints).contains("health");
-        assertThat(exposedEndpoints).contains("info");
+        // /actuator needs no login, so nothing beyond these two may be exposed in production
+        assertThat(exposedEndpoints).isEqualTo("health,info");
     }
 
     @Test

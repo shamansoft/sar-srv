@@ -1,5 +1,7 @@
 package net.shamansoft.cookbook.client;
 
+import org.springframework.web.client.RestClientResponseException;
+import net.shamansoft.cookbook.usage.ModelCall;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -37,11 +39,24 @@ public class JevClient {
     /**
      * Asks all {@code questions} about {@code state} in one request.
      *
+     * @param purpose   what the call is for, recorded in its usage event
      * @param state     a string, or a JSON-like map/list the questions refer to by backticked paths
      * @param questions question id → question ({@code type}, {@code instructions}, {@code criteria})
      * @throws JevException when the call fails or the response has no answers
      */
-    public Answers ask(Object state, Map<String, ?> questions) {
+    public Answers ask(String purpose, Object state, Map<String, ?> questions) {
+        ModelCall call = ModelCall.start("jev", model, purpose);
+        boolean answered = false;
+        try {
+            Answers answers = send(state, questions, call);
+            answered = true;
+            return answers;
+        } finally {
+            call.finish(answered ? "SUCCESS" : "FAILED", answered);
+        }
+    }
+
+    private Answers send(Object state, Map<String, ?> questions, ModelCall call) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("model", model);
         body.put("state", state);
@@ -55,6 +70,9 @@ public class JevClient {
                     .retrieve()
                     .body(MAP);
         } catch (RestClientException e) {
+            if (e instanceof RestClientResponseException http) {
+                call.httpStatus(http.getStatusCode().value());
+            }
             throw new JevException("TypeSafe request failed: " + e.getMessage(), e);
         }
         if (response == null || !(response.get("answers") instanceof Map<?, ?> answers)) {
@@ -62,6 +80,7 @@ public class JevClient {
         }
         int inputTokens = response.get("usage") instanceof Map<?, ?> usage
                 && usage.get("input_tokens") instanceof Number n ? n.intValue() : 0;
+        call.tokens(inputTokens, 0, 0, 0);
         return new Answers(String.valueOf(response.get("model")), answers, inputTokens);
     }
 
