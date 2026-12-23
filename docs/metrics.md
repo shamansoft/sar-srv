@@ -18,14 +18,14 @@ has no event. After a Cloud Run timeout (300 s) the event may come late or never
 |---|---|
 | `endpoint` | `page` (HTML from the extension), `url`, `custom` |
 | `outcome` | `saved`, `unchanged` (re-grab, nothing written), `not_recipe`; the user's or page's problem: `quota_denied`, `storage_not_connected`, `storage_rejected` (403, 404 or 409: disk full, folder deleted), `fetch_failed`, `extraction_failed`, `invalid_request`, `save_in_progress` (another save of the page still runs); ours: `empty_result` (the model saw a recipe, but none was usable), `model_error`, `storage_error`, `database_unavailable`, `error` |
-| `cache` | `hit_fresh` (younger than three months, page not loaded), `hit_unchanged` (page loaded, same fingerprint), `refreshed` (stale, extracted again), `stale_served` (the refresh failed, or found no recipe on an unchecked page), `miss`, `lookup_failed` (Firestore error or timeout), `disabled`, `none` |
+| `cache` | `hit_fresh` (younger than three months, page not loaded), `hit_unchanged` (page loaded, same fingerprint), `refreshed` (stale, extracted again), `stale_served` (the refresh failed, or gave no reliable not-a-recipe verdict), `miss`, `lookup_failed` (Firestore error or timeout), `disabled`, `none` |
 | `cache_write_failed` | writing the entry failed |
 | `page_source` | `provided`, `direct`, `direct_unchecked` (no blocked-page check), `markdown_new`, `description`, `none` |
 | `screen` | Jev's verdict: `use`, `not_recipe`, `undecided`, `error`, `disabled` (or a blank page), `none` |
 | `strategy_first`, `strategy_final` | cleaning sent to Gemini first and last: `STRUCTURED_DATA`, `SECTION_BASED`, `CONTENT_FILTER`, `FALLBACK`, `DISABLED`, `MARKDOWN`, `none` (no page cleaned, `custom` included) |
 | `strategy_by` | who chose the first one: `jev`, `cascade`, `none` |
 | `adaptive_retries` | extra cleanings tried because Gemini suspected a recipe |
-| `validation` | `first_pass`, `after_feedback`, `partial`, `failed`, `flipped` (no longer a recipe after feedback), `skipped`, `none` |
+| `validation` | `first_pass`, `after_feedback`, `partial`, `failed`, `flipped` (no longer a recipe after feedback), `empty` (called a recipe, but the answer held none), `skipped`, `none` |
 | `recipes`, `recipes_dropped` | recipes in the result, and recipes lost to validation |
 | `model_calls`, `tokens_in`, `tokens_out` | totals over the save's Gemini and Jev calls |
 | `duration_ms`, `error_class` | `error_class` only when the save threw |

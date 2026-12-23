@@ -1,5 +1,6 @@
 package net.shamansoft.cookbook.service.gemini;
 
+import net.shamansoft.cookbook.usage.SaveEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.shamansoft.cookbook.aot.JsonBindingHints;
@@ -207,6 +208,7 @@ public class GeminiRestTransformer implements Transformer {
         }
         List<Recipe> recipes = toRecipes(result.recipes());
         if (recipes.isEmpty()) {
+            SaveEvent.current().validation("empty", 0);
             log.warn("Gemini returned is_recipe=true without any recipe (confidence={})", confidence);
             return Response.withRawResponse(false, confidence, List.of(), raw).notCacheable();
         }

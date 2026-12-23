@@ -78,8 +78,9 @@ public final class SaveEvent {
 
     /** {@code saved}, {@code unchanged}, {@code not_recipe} or {@code empty_result} (a recipe page, but no recipe). */
     public void outcome(String value, int recipeCount) {
-        // The model saw a recipe but none passed validation: the user loses a recipe, unlike on a page without one
-        outcome = "not_recipe".equals(value) && "failed".equals(validation) ? "empty_result" : value;
+        // The model saw a recipe but gave none, or none passed validation: the user loses a recipe, unlike on a page without one
+        outcome = "not_recipe".equals(value) && ("failed".equals(validation) || "empty".equals(validation))
+                ? "empty_result" : value;
         recipes = recipeCount;
     }
 
@@ -130,7 +131,8 @@ public final class SaveEvent {
         strategyBy = "none";
     }
 
-    /** {@code first_pass}, {@code after_feedback}, {@code partial}, {@code failed}, {@code flipped} or {@code skipped}. */
+    /** {@code first_pass}, {@code after_feedback}, {@code partial}, {@code failed}, {@code flipped}, {@code empty} or
+     * {@code skipped}. */
     public void validation(String value, int dropped) {
         validation = value;
         recipesDropped = dropped;
