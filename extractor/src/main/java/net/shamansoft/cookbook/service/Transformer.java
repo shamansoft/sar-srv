@@ -36,8 +36,9 @@ public interface Transformer {
      *                       High confidence + isRecipe=false signals over-cleaned HTML.
      * @param recipes        the parsed Recipe objects (empty if isRecipe is false)
      * @param rawLlmResponse raw response text from the LLM (optional, for debugging)
-     * @param cacheable      whether a "not a recipe" verdict may be cached for the URL. False when no LLM saw
-     *                       the page (the Jev page screen ruled it out), so a later save can still extract it.
+     * @param cacheable      whether a "not a recipe" verdict may be cached for the URL. False when the verdict is not
+     *                       reliable, so a later save can still extract the page: no LLM saw it (the Jev page screen
+     *                       ruled it out), or the LLM did call it a recipe but gave no valid one.
      */
     record Response(boolean isRecipe, double confidence, List<Recipe> recipes, String rawLlmResponse,
                     boolean cacheable) {
@@ -78,6 +79,11 @@ public interface Transformer {
          */
         public static Response notRecipeByScreen(double confidence) {
             return new Response(false, confidence, List.of(), null, false);
+        }
+
+        /** This verdict, never cached for the URL. */
+        public Response notCacheable() {
+            return new Response(isRecipe, confidence, recipes, rawLlmResponse, false);
         }
 
         /**

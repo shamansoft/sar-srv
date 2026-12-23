@@ -482,6 +482,68 @@ class AddRecipeIT {
     }
 
     @Test
+    @DisplayName("A cached empty recipe list counts as a miss and is replaced by a new extraction")
+    void shouldRecoverFromCachedEmptyRecipeList() throws Exception {
+        setupStorageInfoInFirestore("test-user-123", "valid-drive-token");
+        String testUrl = "https://example.com/empty-cached-recipe";
+        String urlKey = urlKeyService.generateUrlKey(testUrl);
+        String sampleHtml = "<html><body><h1>Chocolate Chip Cookies</h1></body></html>";
+        recipeRepository.save(StoredRecipe.builder()
+                .contentHash(urlKey)
+                .sourceUrl(testUrl)
+                .recipesJson("[]")
+                .isValid(true)
+                .pageFingerprint(pageFingerprintService.fingerprint(PageContent.html(sampleHtml)))
+                .extractedAt(Instant.now())
+                .createdAt(Instant.now())
+                .lastUpdatedAt(Instant.now())
+                .version(0L)
+                .build()).join();
+
+        ResponseEntity<RecipeResponse> response = restTemplate.postForEntity(
+                "http://localhost:" + port + RECIPE_PATH + "?compression=none",
+                new HttpEntity<>(new Request(sampleHtml, "Cookies", testUrl), createAuthHeaders()),
+                RecipeResponse.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody().driveFileId()).isEqualTo("file-456");
+        assertThat(recipeRepository.findByUrlKey(urlKey).join().orElseThrow().getRecipesJson())
+                .contains("Chocolate Chip Cookies");
+    }
+
+    @Test
+    @DisplayName("Should save a page whose URL has characters browsers leave raw")
+    void shouldSavePageWithRawCharactersInUrl() throws Exception {
+        setupStorageInfoInFirestore("test-user-123", "valid-drive-token");
+        String testUrl = "https://example.com/100%-rye?tags=a|b&q={x}";
+
+        ResponseEntity<RecipeResponse> response = restTemplate.postForEntity(
+                "http://localhost:" + port + RECIPE_PATH + "?compression=none",
+                new HttpEntity<>(new Request("<html><body><h1>Rye</h1></body></html>", "Rye", testUrl),
+                        createAuthHeaders()),
+                RecipeResponse.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody().url()).isEqualTo(testUrl);
+        assertThat(response.getBody().driveFileId()).isEqualTo("file-456");
+    }
+
+    @Test
+    @DisplayName("Should return HTTP 400 when the url is not a URL")
+    void shouldReturn400WhenUrlIsNotAUrl() throws Exception {
+        setupStorageInfoInFirestore("test-user-123", "valid-drive-token");
+
+        ResponseEntity<Map> response = restTemplate.postForEntity(
+                "http://localhost:" + port + RECIPE_PATH + "?compression=none",
+                new HttpEntity<>(new Request("<html><body><h1>Rye</h1></body></html>", "Rye", "not a url"),
+                        createAuthHeaders()),
+                Map.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        verify(0, postRequestedFor(urlPathMatching("/models/gemini-3.1-flash-lite:generateContent.*")));
+    }
+
+    @Test
     @DisplayName("Should handle not-a-recipe content correctly")
     void shouldHandleNotARecipeContent() throws Exception {
         // Given: User has storage configured

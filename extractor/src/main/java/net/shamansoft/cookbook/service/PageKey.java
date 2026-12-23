@@ -1,5 +1,9 @@
 package net.shamansoft.cookbook.service;
 
+import net.shamansoft.cookbook.exception.InvalidUrlException;
+import net.shamansoft.cookbook.html.PageUrl;
+
+import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -23,14 +27,22 @@ public final class PageKey {
     private PageKey() {
     }
 
+    /**
+     * @throws IllegalArgumentException if {@code url} is blank, or ({@link InvalidUrlException}) not an absolute URL
+     */
     public static String forUrl(UrlKeyService urls, String url) {
         if (url == null || url.isBlank()) {
             throw new IllegalArgumentException("URL cannot be null or empty");
         }
+        URI page = PageUrl.parse(url);
+        boolean http = "http".equalsIgnoreCase(page.getScheme()) || "https".equalsIgnoreCase(page.getScheme());
+        if (page.getScheme() == null || http && page.getRawAuthority() == null) {
+            throw new InvalidUrlException(null);
+        }
         try {
             return sha256("url\n" + urls.normalizeUrl(url));
         } catch (URISyntaxException e) {
-            throw new IllegalArgumentException("Invalid source URL", e);
+            throw new InvalidUrlException(e);
         }
     }
 

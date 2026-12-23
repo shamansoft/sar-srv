@@ -120,15 +120,7 @@ public class GeminiRestTransformer implements Transformer {
                             overrides != null ? overrides.model() : null);
 
             if (geminiResponse.code() == GeminiResponse.Code.SUCCESS) {
-                GeminiExtractionResult result = geminiResponse.data();
-                double confidence = result.recipeConfidence();
-
-                if (!result.isRecipe()) {
-                    return Transformer.Response.withRawResponse(false, confidence, List.of(), geminiResponse.rawResponse());
-                }
-
-                List<Recipe> recipes = toRecipes(result.recipes());
-                return Transformer.Response.withRawResponse(true, confidence, recipes, geminiResponse.rawResponse());
+                return pageResponse(geminiResponse);
             } else {
                 log.error("Gemini Client returned error code: {} for tuning request, input html length: {}",
                         geminiResponse.code(), htmlContent.length());
@@ -186,18 +178,7 @@ public class GeminiRestTransformer implements Transformer {
             GeminiResponse<GeminiExtractionResult> geminiResponse = requestWithRetry(request, !isFeedbackCall);
 
             if (geminiResponse.code() == GeminiResponse.Code.SUCCESS) {
-                GeminiExtractionResult result = geminiResponse.data();
-                double confidence = result.recipeConfidence();
-
-                if (!result.isRecipe()) {
-                    log.debug("Gemini returned is_recipe=false with confidence={}", confidence);
-                    return Transformer.Response.withRawResponse(false, confidence, List.of(), geminiResponse.rawResponse());
-                }
-
-                List<Recipe> recipes = toRecipes(result.recipes());
-                log.debug("Gemini returned {} recipe(s) with confidence={}", recipes.size(), confidence);
-                return Transformer.Response.withRawResponse(true, confidence, recipes, geminiResponse.rawResponse());
-
+                return pageResponse(geminiResponse);
             } else {
                 log.error("Gemini Client returned error code: {}, input html length: {}",
                         geminiResponse.code(), htmlContent.length());
@@ -208,6 +189,28 @@ public class GeminiRestTransformer implements Transformer {
                     htmlContent.length(), e.getMessage(), e);
             throw new ClientException("Failed to transform content via Gemini API", e);
         }
+    }
+
+    /**
+     * The model's answer for a page. {@code is_recipe=true} without any recipe is contradictory: it counts as "not a
+     * recipe" that is never cached, and keeps its confidence so adaptive cleaning can retry with more of the page.
+     */
+    private Response pageResponse(GeminiResponse<GeminiExtractionResult> geminiResponse) {
+        GeminiExtractionResult result = geminiResponse.data();
+        double confidence = result.recipeConfidence();
+        String raw = geminiResponse.rawResponse();
+
+        if (!result.isRecipe()) {
+            log.debug("Gemini returned is_recipe=false with confidence={}", confidence);
+            return Response.withRawResponse(false, confidence, List.of(), raw);
+        }
+        List<Recipe> recipes = toRecipes(result.recipes());
+        if (recipes.isEmpty()) {
+            log.warn("Gemini returned is_recipe=true without any recipe (confidence={})", confidence);
+            return Response.withRawResponse(false, confidence, List.of(), raw).notCacheable();
+        }
+        log.debug("Gemini returned {} recipe(s) with confidence={}", recipes.size(), confidence);
+        return Response.withRawResponse(true, confidence, recipes, raw);
     }
 
     /**

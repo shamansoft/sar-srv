@@ -1,5 +1,8 @@
 package net.shamansoft.cookbook.service;
 
+import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.ParameterizedTest;
 import net.shamansoft.cookbook.repository.RecipeRepository;
 import net.shamansoft.cookbook.repository.firestore.model.StoredRecipe;
 import net.shamansoft.recipe.model.Ingredient;
@@ -377,7 +380,7 @@ class RecipeStoreServiceTest {
         Instant updated = Instant.parse("2026-02-01T00:00:00Z");
         StoredRecipe withUpdate = StoredRecipe.builder().contentHash("a").isValid(false)
                 .createdAt(created).lastUpdatedAt(updated).build();
-        StoredRecipe createdOnly = StoredRecipe.builder().contentHash("b").isValid(true).recipesJson("[]")
+        StoredRecipe createdOnly = StoredRecipe.builder().contentHash("b").isValid(true).recipesJson("[{}]")
                 .createdAt(created).build();
         StoredRecipe noDates = StoredRecipe.builder().contentHash("c").isValid(false).build();
         when(repository.findByUrlKey("a")).thenReturn(CompletableFuture.completedFuture(Optional.of(withUpdate)));
@@ -441,5 +444,30 @@ class RecipeStoreServiceTest {
                 null,
                 List.of(new Instruction(1, "Mix", null, null, null)),
                 null, null, null);
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"", "[]", "null", "[null]", "{not json", "[{\"metadata\": 5}]"})
+    @DisplayName("findCachedRecipes: a valid entry without a readable recipe counts as a miss")
+    void findCached_validEntryWithoutRecipesIsAMiss(String json) {
+        enableStore();
+        StoredRecipe stored = StoredRecipe.builder()
+                .contentHash("hash-empty").recipesJson(json).isValid(true)
+                .createdAt(Instant.now()).lastUpdatedAt(Instant.now()).version(0L).build();
+        when(repository.findByUrlKey("hash-empty"))
+                .thenReturn(CompletableFuture.completedFuture(Optional.of(stored)));
+
+        assertThat(recipeStoreService.findCachedRecipes("hash-empty")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("storeValidRecipes: never caches an empty list")
+    void storeValid_skipsEmptyList() {
+        enableStore();
+
+        recipeStoreService.storeValidRecipes("hash", "https://example.com", List.of(), "fp", Instant.now());
+
+        verify(repository, never()).save(any());
     }
 }

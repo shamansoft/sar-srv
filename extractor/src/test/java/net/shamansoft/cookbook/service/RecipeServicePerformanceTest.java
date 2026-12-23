@@ -25,7 +25,7 @@ class RecipeServicePerformanceTest {
 
     private final String testUrl = "https://example.com/recipe";
     private final String testHash = "test-hash-123";
-    private final String testJson = "[]";
+    private final String testJson = "[{\"description\":\"Pie\"}]";
     @Mock
     private RecipeRepository repository;
     private RecipeStoreService service;

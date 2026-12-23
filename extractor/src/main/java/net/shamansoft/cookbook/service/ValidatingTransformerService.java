@@ -116,7 +116,7 @@ public class ValidatingTransformerService implements Transformer {
             if (!retryResponse.isRecipe()) {
                 log.warn("Gemini changed decision after validation feedback (attempt {}/{}): Content is NOT a recipe",
                         attempt, maxRetries);
-                return retryResponse;
+                return retryResponse.notCacheable();  // contradicts its first answer: no reliable verdict
             }
 
             currentRecipes = retryResponse.recipes();
@@ -147,7 +147,7 @@ public class ValidatingTransformerService implements Transformer {
         }
 
         log.error("VALIDATION FAILED after {} retry attempt(s). Final error:\n{}", maxRetries, batch.allErrors());
-        return Response.notRecipe(confidence);
+        return Response.notRecipe(confidence).notCacheable();
     }
 
     private ValidationBatch validateAll(List<Recipe> recipes) {

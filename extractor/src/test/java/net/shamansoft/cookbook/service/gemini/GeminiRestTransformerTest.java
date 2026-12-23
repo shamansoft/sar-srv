@@ -558,7 +558,7 @@ class GeminiRestTransformerTest {
     }
 
     @Test
-    void transformReturnsEmptyRecipesListWhenGeminiReturnsNull() throws JacksonException {
+    void transformIsNotARecipeWhenGeminiReturnsNullRecipes() throws JacksonException {
         // Given: Gemini returns null recipes list (edge case)
         String htmlContent = "<html><body>Recipe content</body></html>";
         GeminiRequest mockRequest = mock(GeminiRequest.class);
@@ -572,7 +572,8 @@ class GeminiRestTransformerTest {
         Transformer.Response response = transformer.transform(htmlContent, "https://example.com");
 
         // Then
-        assertThat(response.isRecipe()).isTrue();
+        assertThat(response.isRecipe()).isFalse();
+        assertThat(response.cacheable()).isFalse();
         assertThat(response.recipes()).isEmpty();
         assertThat(response.recipe()).isNull();
     }
@@ -737,5 +738,20 @@ class GeminiRestTransformerTest {
         // Then - null should be filtered out
         assertThat(response.recipes()).hasSize(2);
         assertThat(response.recipes()).allMatch(Recipe::isRecipe);
+    }
+
+    @Test
+    void transformWithoutAnyRecipeIsAnUncacheableNonRecipe() throws JacksonException {
+        String html = "<html>recipe</html>";
+        GeminiRequest request = requestWithConfig();
+        when(requestBuilder.buildRequest(eq(html))).thenReturn(request);
+        when(geminiClient.request(eq(request), eq(GeminiExtractionResult.class))).thenReturn(
+                GeminiResponse.success(new GeminiExtractionResult(true, 0.9, null, List.of()), "raw"));
+
+        Transformer.Response response = transformer.transform(html, "https://example.com");
+
+        assertThat(response.isRecipe()).isFalse();
+        assertThat(response.cacheable()).isFalse();
+        assertThat(response.confidence()).isEqualTo(0.9);  // still lets adaptive cleaning retry
     }
 }

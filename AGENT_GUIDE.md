@@ -303,6 +303,8 @@ Recipe caching system with configurable timeouts:
 - **Count timeout**: 1000ms (for pagination/statistics)
 - **Cache key**: SHA-256 of the normalized URL (`UrlKeyService`); each entry also stores `pageFingerprint` and `extractedAt`
 - **Reuse rules**: provided HTML reuses an entry only when the page fingerprint matches; a URL-only request reuses it while it is less than three calendar months old (UTC), otherwise loads the page and compares fingerprints. A changed page is extracted again and replaces the entry. A failed refresh, or a not-a-recipe verdict from a page not checked for blocking (plain fetch or markdown.new), keeps the existing valid entry
+- **Never cached**: an empty recipe list (an existing valid entry without a readable recipe counts as a miss), and a not-a-recipe verdict that is not reliable (`Transformer.Response.cacheable()` is false): the Jev screen's, a recipe that failed validation, a "not a recipe" given only after validation feedback, `is_recipe=true` without recipes
+- **Keys must not change**: cache and page keys identify cache entries, billing reservations and saved files. `PageUrl` percent-encodes the raw characters browsers leave in a URL only when `java.net.URI` rejects it; `UrlKeyServiceTest` pins recorded keys. A string that is no absolute URL gets HTTP 400
 - **Retry logic**: Configurable via `RECIPE_LLM_RETRY` (default: 1)
 
 ### Recipe Post-Processing

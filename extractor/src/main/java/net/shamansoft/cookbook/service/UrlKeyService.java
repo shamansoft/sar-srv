@@ -1,6 +1,8 @@
 package net.shamansoft.cookbook.service;
 
 import lombok.extern.slf4j.Slf4j;
+import net.shamansoft.cookbook.exception.InvalidUrlException;
+import net.shamansoft.cookbook.html.PageUrl;
 import org.springframework.lang.NonNull;
 import org.springframework.stereotype.Service;
 
@@ -55,6 +57,8 @@ public class UrlKeyService {
             log.debug("Generated hash for URL in {}ms: {}", processingTime, url);
 
             return hash;
+        } catch (InvalidUrlException e) {
+            throw e;
         } catch (Exception e) {
             log.error("Failed to generate URL key for URL: {}", url, e);
             throw new RuntimeException("Failed to generate URL key", e);
@@ -62,7 +66,7 @@ public class UrlKeyService {
     }
 
     String normalizeUrl(String url) throws URISyntaxException {
-        URI uri = new URI(url);
+        URI uri = PageUrl.parse(url);
 
         StringBuilder normalizedQuery = new StringBuilder();
         if (uri.getQuery() != null) {
