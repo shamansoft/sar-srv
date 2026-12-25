@@ -22,11 +22,16 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -141,6 +146,45 @@ class RecipeServiceListGetTest {
 
         assertThat(result.recipes()).hasSize(1);
         assertThat(result.recipes().get(0).getTitle()).isEqualTo("Good Recipe");
+    }
+
+    @Test
+    @DisplayName("listRecipes: reads files in parallel up to the cap and keeps their order")
+    void listRecipes_readsInParallelAndKeepsOrder() throws Exception {
+        int cap = RecipeService.MAX_PARALLEL_READS;
+        List<GoogleDrive.DriveFileInfo> files = IntStream.range(0, cap * 3)
+                .mapToObj(i -> new GoogleDrive.DriveFileInfo("file-" + i, i + ".yaml", "2024-01-01T00:00:00Z"))
+                .toList();
+        AtomicInteger running = new AtomicInteger();
+        AtomicInteger peak = new AtomicInteger();
+        CountDownLatch capReached = new CountDownLatch(cap);
+
+        when(storageService.getStorageInfo(USER_ID)).thenReturn(connectedStorage);
+        when(driveService.listRecipeFiles(ACCESS_TOKEN, FOLDER_ID, 100, null))
+                .thenReturn(new GoogleDrive.DriveFileListResult(files, null));
+        when(driveService.getFileContent(eq(ACCESS_TOKEN), anyString())).thenAnswer(call -> {
+            peak.accumulateAndGet(running.incrementAndGet(), Math::max);
+            try {
+                capReached.countDown();
+                // Sequential reads would never get past the first file
+                assertThat(capReached.await(5, TimeUnit.SECONDS)).isTrue();
+                String fileId = call.getArgument(1);
+                // Later files of a batch finish first
+                Thread.sleep(cap - Integer.parseInt(fileId.substring(5)) % cap);
+                return YAML;
+            } finally {
+                running.decrementAndGet();
+            }
+        });
+        when(recipeParser.parse(YAML)).thenReturn(createTestRecipe("Any"));
+        when(recipeMapper.toDto(any(Recipe.class), any(GoogleDrive.DriveFileInfo.class))).thenAnswer(call ->
+                RecipeDto.builder().id(call.<GoogleDrive.DriveFileInfo>getArgument(1).id()).build());
+
+        RecipeService.RecipeListResult result = recipeService.listRecipes(USER_ID, 100, null);
+
+        assertThat(result.recipes()).extracting(RecipeDto::getId)
+                .containsExactlyElementsOf(files.stream().map(GoogleDrive.DriveFileInfo::id).toList());
+        assertThat(peak).hasValue(cap);
     }
 
     @Test
