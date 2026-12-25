@@ -38,9 +38,11 @@ public interface DriveService {
     /**
      * Like {@link #uploadRecipeYaml(String, String, String, String)}, also setting {@code appProperties}
      * on the created or updated file.
+     *
+     * @param existingId the file to rename and rewrite, as {@link #findFile} found it; empty to create a new one
      */
     UploadResult uploadRecipeYaml(String authToken, String folderId, String fileName, String content,
-                                  java.util.Map<String, String> appProperties);
+                                  java.util.Map<String, String> appProperties, Optional<String> existingId);
 
     /**
      * Files in the folder tagged with this page key (see {@link GoogleDrive#findFilesByPageKey}).
@@ -108,9 +110,9 @@ public interface DriveService {
     GoogleDrive.DriveFileMetadata getFileMetadata(String authToken, String fileId);
 
     /**
-     * Content of the file with this name in the folder, if one exists.
+     * Id of the file with this name in the folder, if one exists.
      */
-    Optional<String> findFileContent(String authToken, String folderId, String fileName);
+    Optional<String> findFile(String authToken, String folderId, String fileName);
 
     /**
      * Replace the content of an existing file, keeping its id and name.

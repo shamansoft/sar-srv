@@ -53,7 +53,8 @@ public final class ModelCall {
 
     /** Prints the event. */
     public void finish(String outcome, boolean success) {
-        SaveEvent.current().modelCall(promptTokens, outputTokens + thinkingTokens);
+        long nanos = System.nanoTime() - startNanos;
+        SaveEvent.current().modelCall(promptTokens, outputTokens + thinkingTokens, nanos);
         ObjectNode event = UsageLog.event("model_call")
                 .put("provider", provider)
                 .put("model", model)
@@ -63,7 +64,7 @@ public final class ModelCall {
                 .put("cached_tokens", cachedTokens)
                 .put("output_tokens", outputTokens)
                 .put("thinking_tokens", thinkingTokens)
-                .put("latency_ms", (System.nanoTime() - startNanos) / 1_000_000);
+                .put("latency_ms", nanos / 1_000_000);
         if (httpStatus != null) {
             event.put("http_status", httpStatus);
         }

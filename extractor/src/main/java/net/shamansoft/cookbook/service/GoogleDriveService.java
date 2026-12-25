@@ -66,14 +66,15 @@ public class GoogleDriveService implements DriveService {
 
     @Override
     public UploadResult uploadRecipeYaml(String authToken, String folderId, String fileName, String content) {
-        return uploadRecipeYaml(authToken, folderId, fileName, content, Map.of());
+        return uploadRecipeYaml(authToken, folderId, fileName, content, Map.of(),
+                findFile(authToken, folderId, fileName));
     }
 
     @Override
     public UploadResult uploadRecipeYaml(String authToken, String folderId, String fileName, String content,
-                                         Map<String, String> appProperties) {
-        var file = drive.getFile(fileName, folderId, authToken)
-                .map(existingFile -> drive.updateFile(existingFile, content, appProperties, authToken))
+                                         Map<String, String> appProperties, Optional<String> existingId) {
+        var file = existingId
+                .map(id -> drive.updateFile(new GoogleDrive.Item(id, fileName), content, appProperties, authToken))
                 .orElseGet(() -> drive.createFile(fileName, folderId, content, appProperties, authToken));
         return new UploadResult(file.id(), file.url());
     }
@@ -175,9 +176,8 @@ public class GoogleDriveService implements DriveService {
     }
 
     @Override
-    public Optional<String> findFileContent(String authToken, String folderId, String fileName) {
-        return drive.getFile(fileName, folderId, authToken)
-                .map(file -> drive.downloadFileAsString(authToken, file.id()));
+    public Optional<String> findFile(String authToken, String folderId, String fileName) {
+        return drive.getFile(fileName, folderId, authToken).map(GoogleDrive.Item::id);
     }
 
     @Override

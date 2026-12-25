@@ -57,10 +57,10 @@ class GoogleDriveStorageProviderTest {
     void uploadRecipeYaml_tagsTheFileWithItsPageOutput() {
         DriveService.UploadResult expected = new DriveService.UploadResult("id1", "url1");
         when(googleDriveService.uploadRecipeYaml("token", "folder", "a.yaml", "yaml",
-                java.util.Map.of("sarPageKey", PAGE_KEY, "sarOutput", "2"))).thenReturn(expected);
+                java.util.Map.of("sarPageKey", PAGE_KEY, "sarOutput", "2"), java.util.Optional.empty())).thenReturn(expected);
 
         assertThat(provider.uploadRecipeYaml("token", "folder", "a.yaml", "yaml",
-                new StorageProvider.SourceTag(PAGE_KEY, 2))).isSameAs(expected);
+                new StorageProvider.SourceTag(PAGE_KEY, 2), java.util.Optional.empty())).isSameAs(expected);
     }
 
     @Test
@@ -72,13 +72,13 @@ class GoogleDriveStorageProviderTest {
     }
 
     @Test
-    void findRecipeFilesByPage_readsTheOutputIndex() {
+    void lookUpPage_readsTheOutputIndex() {
         when(googleDriveService.findFilesByPageKey("token", "folder", PAGE_KEY)).thenReturn(java.util.List.of(
                 new GoogleDrive.TaggedFile("f1", "pie.yaml", java.util.Map.of("sarPageKey", PAGE_KEY, "sarOutput", "1"), "2026-12-01T10:00:00.000Z"),
                 new GoogleDrive.TaggedFile("f2", "tart.yaml", java.util.Map.of("sarPageKey", PAGE_KEY, "sarOutput", "2"), null),
                 new GoogleDrive.TaggedFile("f3", "odd.yaml", java.util.Map.of("sarPageKey", PAGE_KEY), "garbage")));
 
-        assertThat(provider.findRecipeFilesByPage("token", "folder", PAGE_KEY)).containsExactly(
+        assertThat(provider.lookUpPage("token", "folder", PAGE_KEY).files()).containsExactly(
                 new StorageProvider.SourceFile("f1", "pie.yaml", 1, "https://drive.google.com/file/d/f1/view",
                         java.time.Instant.parse("2026-12-01T10:00:00Z")),
                 new StorageProvider.SourceFile("f2", "tart.yaml", 2, "https://drive.google.com/file/d/f2/view", null),
@@ -86,11 +86,24 @@ class GoogleDriveStorageProviderTest {
     }
 
     @Test
-    void findRecipeYaml_andUpdateFileContent_delegate() {
-        when(googleDriveService.findFileContent("token", "folder", "a.yaml")).thenReturn(java.util.Optional.of("yaml"));
+    void aFileFoundByNameIsReplacedByIdWithoutASecondLookup() {
+        when(googleDriveService.findFile("token", "folder", "a.yaml")).thenReturn(java.util.Optional.of("file-1"));
 
-        assertThat(provider.findRecipeYaml("token", "folder", "a.yaml")).contains("yaml");
+        var found = provider.lookUpPage("token", "folder", PAGE_KEY).named("a.yaml");
+        provider.uploadRecipeYaml("token", "folder", "a.yaml", "yaml", new StorageProvider.SourceTag(PAGE_KEY, 1), found);
+
+        verify(googleDriveService).uploadRecipeYaml("token", "folder", "a.yaml", "yaml",
+                java.util.Map.of("sarPageKey", PAGE_KEY, "sarOutput", "1"), java.util.Optional.of("file-1"));
+        verify(googleDriveService, org.mockito.Mockito.times(1)).findFile("token", "folder", "a.yaml");
+    }
+
+    @Test
+    void contentIsReplacedById() {
         provider.updateFileContent("token", "file-1", "new");
+        provider.overwriteRecipeFile("token", "folder",
+                new StorageProvider.SourceFile("file-2", "a.yaml", 1, "u", null), "newer");
+
         verify(googleDriveService).updateFileContent("token", "file-1", "new");
+        verify(googleDriveService).updateFileContent("token", "file-2", "newer");
     }
 }

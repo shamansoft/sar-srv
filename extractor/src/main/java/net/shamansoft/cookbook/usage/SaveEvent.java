@@ -13,6 +13,7 @@ import org.springframework.web.client.RestClientResponseException;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -25,6 +26,25 @@ public final class SaveEvent {
     /** How far the save got; decides what an unexpected exception means. */
     public enum Phase { CONNECT, INPUT, BILLING, EXTRACT, STORE }
 
+    /** The parts of a save that wait for something else. Each is printed as {@code <name>_ms}, 0 when it did not run. */
+    public enum Step {
+        /** Reading the storage connection and refreshing its token. */
+        CONNECT,
+        /** Reserving quota, including the wait for another save of the page. */
+        RESERVE,
+        /** Reading and writing the recipe cache. */
+        CACHE,
+        /** Loading the page, with Jev's URL check before markdown.new. */
+        PAGE,
+        /** Every Gemini and Jev call. */
+        MODEL,
+        /** Looking for existing files of the page and reading them. */
+        STORAGE_FIND,
+        STORAGE_WRITE,
+        /** Spending or returning the reserved quota. */
+        SETTLE
+    }
+
     private static final ScopedValue<SaveEvent> CURRENT = ScopedValue.newInstance();
     private static final Set<String> CALLER_OR_PAGE = Set.of("quota_denied", "storage_not_connected", "storage_rejected",
             "fetch_failed", "extraction_failed", "invalid_request", "save_in_progress");
@@ -32,6 +52,7 @@ public final class SaveEvent {
 
     private final String endpoint;
     private final long startNanos = System.nanoTime();
+    private final long[] stepNanos = new long[Step.values().length];
     private Phase phase = Phase.CONNECT;
     private String outcome;
     private String errorClass;
@@ -70,6 +91,16 @@ public final class SaveEvent {
     /** The save in progress; outside a save, a throwaway that is never printed. */
     public static SaveEvent current() {
         return CURRENT.isBound() ? CURRENT.get() : new SaveEvent("none");
+    }
+
+    /** Runs one part of the save and adds the time it took, also when it throws. */
+    public <T, X extends Throwable> T time(Step step, ScopedValue.CallableOp<T, X> part) throws X {
+        long start = System.nanoTime();
+        try {
+            return part.call();
+        } finally {
+            stepNanos[step.ordinal()] += System.nanoTime() - start;
+        }
     }
 
     public void phase(Phase next) {
@@ -138,7 +169,8 @@ public final class SaveEvent {
         recipesDropped = dropped;
     }
 
-    void modelCall(int in, int out) {
+    void modelCall(int in, int out, long nanos) {
+        stepNanos[Step.MODEL.ordinal()] += nanos;
         modelCalls++;
         tokensIn += in;
         tokensOut += out;
@@ -198,6 +230,9 @@ public final class SaveEvent {
                 .put("tokens_in", tokensIn)
                 .put("tokens_out", tokensOut)
                 .put("duration_ms", (System.nanoTime() - startNanos) / 1_000_000);
+        for (Step step : Step.values()) {
+            event.put(step.name().toLowerCase(Locale.ROOT) + "_ms", stepNanos[step.ordinal()] / 1_000_000);
+        }
         if (errorClass != null) {
             event.put("error_class", errorClass);
         }

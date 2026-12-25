@@ -28,6 +28,7 @@ has no event. After a Cloud Run timeout (300 s) the event may come late or never
 | `validation` | `first_pass`, `after_feedback`, `partial`, `failed`, `flipped` (no longer a recipe after feedback), `empty` (called a recipe, but the answer held none), `skipped`, `none` |
 | `recipes`, `recipes_dropped` | recipes in the result, and recipes lost to validation |
 | `model_calls`, `tokens_in`, `tokens_out` | totals over the save's Gemini and Jev calls |
+| `connect_ms`, `reserve_ms`, `cache_ms`, `page_ms`, `model_ms`, `storage_find_ms`, `storage_write_ms`, `settle_ms` | where the time went: reading the storage connection and refreshing its token; reserving quota; reading and writing the recipe cache; loading the page (with Jev's URL check, which `model_ms` counts too); all Gemini and Jev calls; looking for the page's existing files and reading them; writing the files; spending or returning the quota. 0 when the step did not run. The rest of `duration_ms` is SAR's own work |
 | `duration_ms`, `error_class` | `error_class` only when the save threw |
 
 A **cache hit** is `hit_fresh` or `hit_unchanged`: the entry was still good, so nothing was extracted. On `stale_served` the
@@ -77,6 +78,20 @@ SELECT TIMESTAMP_TRUNC(timestamp, MONTH) AS month,
 FROM `kukbuk-tf.global.usage-events._AllLogs`
 WHERE JSON_VALUE(json_payload.event) = 'save'
 GROUP BY month ORDER BY month DESC
+```
+
+```sql
+-- Where a save spends its time (median per step, last 30 days)
+SELECT JSON_VALUE(json_payload.cache) AS cache, COUNT(*) AS saves,
+       APPROX_QUANTILES(INT64(json_payload.duration_ms), 100)[OFFSET(50)] AS total,
+       APPROX_QUANTILES(INT64(json_payload.page_ms), 100)[OFFSET(50)] AS page,
+       APPROX_QUANTILES(INT64(json_payload.model_ms), 100)[OFFSET(50)] AS model,
+       APPROX_QUANTILES(INT64(json_payload.storage_find_ms), 100)[OFFSET(50)] AS storage_find,
+       APPROX_QUANTILES(INT64(json_payload.storage_write_ms), 100)[OFFSET(50)] AS storage_write
+FROM `kukbuk-tf.global.usage-events._AllLogs`
+WHERE JSON_VALUE(json_payload.event) = 'save' AND JSON_VALUE(json_payload.outcome) = 'saved'
+  AND timestamp > TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 30 DAY)
+GROUP BY cache ORDER BY saves DESC
 ```
 
 ```sh

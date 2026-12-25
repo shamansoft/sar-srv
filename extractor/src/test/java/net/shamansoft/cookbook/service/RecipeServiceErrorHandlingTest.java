@@ -91,6 +91,8 @@ class RecipeServiceErrorHandlingTest {
 
     @BeforeEach
     void setUp() {
+        org.mockito.Mockito.lenient().when(driveService.lookUpPage(any(), any(), any()))
+                .thenReturn(org.mockito.Mockito.mock(StorageProvider.PageLookup.class));
         lenient().when(urlKeyService.generateUrlKey(anyString())).thenReturn(HASH);
         lenient().when(recipeStoreService.findCachedRecipes(anyString())).thenReturn(Optional.empty());
         lenient().when(storageService.getStorageInfo(anyString())).thenAnswer(invocation -> {
@@ -169,7 +171,7 @@ class RecipeServiceErrorHandlingTest {
                 .thenReturn(Transformer.Response.recipe(recipe));
         lenient().when(validationService.toYaml(any(Recipe.class))).thenReturn("recipe: yaml");
         lenient().when(driveService.resolveFileName(any(), any(), eq(TITLE), any())).thenReturn("recipe.yaml");
-        lenient().when(driveService.uploadRecipeYaml(eq(ACCESS_TOKEN), eq(FOLDER_ID), eq("recipe.yaml"), anyString(), any()))
+        lenient().when(driveService.uploadRecipeYaml(eq(ACCESS_TOKEN), eq(FOLDER_ID), eq("recipe.yaml"), anyString(), any(), any()))
                 .thenThrow(new ClientException("Drive API error: 403 Forbidden"));
 
         assertThatThrownBy(() -> recipeService.createRecipe(USER_ID, URL, SOURCE_HTML, Compression.NONE, TITLE))
@@ -235,7 +237,7 @@ class RecipeServiceErrorHandlingTest {
         when(pageFingerprintService.fingerprint(any())).thenReturn("fp-1");
         when(driveService.resolveFileName(any(), any(), eq("Cached Recipe"), any())).thenReturn("recipe.yaml");
         when(validationService.toYaml(any(Recipe.class))).thenReturn("cached: yaml");
-        when(driveService.uploadRecipeYaml(eq(ACCESS_TOKEN), eq(FOLDER_ID), eq("recipe.yaml"), eq("cached: yaml"), any()))
+        when(driveService.uploadRecipeYaml(eq(ACCESS_TOKEN), eq(FOLDER_ID), eq("recipe.yaml"), eq("cached: yaml"), any(), any()))
                 .thenReturn(new DriveService.UploadResult("file-id", "https://drive/file"));
 
         RecipeResponse response = recipeService.createRecipe(USER_ID, URL, SOURCE_HTML, Compression.NONE, TITLE);
@@ -272,7 +274,7 @@ class RecipeServiceErrorHandlingTest {
         // post-processing returns a new Recipe instance (server-side date, source), so match any recipe
         when(validationService.toYaml(any(Recipe.class))).thenReturn("recipe: yaml");
         when(driveService.resolveFileName(any(), any(), eq("Description Recipe"), any())).thenReturn("recipe.yaml");
-        when(driveService.uploadRecipeYaml(eq(ACCESS_TOKEN), eq(FOLDER_ID), eq("recipe.yaml"), anyString(), any()))
+        when(driveService.uploadRecipeYaml(eq(ACCESS_TOKEN), eq(FOLDER_ID), eq("recipe.yaml"), anyString(), any(), any()))
                 .thenThrow(new ClientException("Storage quota exceeded"));
 
         assertThatThrownBy(() -> recipeService.createRecipeFromDescription(USER_ID, "test description", null, null, Compression.NONE))

@@ -8,6 +8,7 @@ import net.shamansoft.cookbook.entitlement.FirestoreRecipeSaveBilling.EntryType;
 import net.shamansoft.cookbook.entitlement.FirestoreRecipeSaveBilling.Funding;
 import net.shamansoft.cookbook.exception.DatabaseUnavailableException;
 import net.shamansoft.cookbook.exception.SaveInProgressException;
+import net.shamansoft.cookbook.usage.SaveEvent;
 import org.springframework.stereotype.Service;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -235,8 +236,9 @@ public class PageSaveBilling {
             }
             settled = true;
             try {
-                billing.settle(userId, pageKey, authorization.reservation().opId(), type)
-                        .get(timeoutMs(), TimeUnit.MILLISECONDS);
+                SaveEvent.current().time(SaveEvent.Step.SETTLE,
+                        () -> billing.settle(userId, pageKey, authorization.reservation().opId(), type)
+                                .get(timeoutMs(), TimeUnit.MILLISECONDS));
                 return true;
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();

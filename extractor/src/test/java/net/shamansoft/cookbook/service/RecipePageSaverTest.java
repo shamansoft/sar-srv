@@ -28,6 +28,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -49,6 +50,7 @@ class RecipePageSaverTest {
     private static final RecipeSerializer SERIALIZER = new RecipeSerializer();
 
     private final StorageProvider provider = mock(StorageProvider.class);
+    private final StorageProvider.PageLookup lookup = mock(StorageProvider.PageLookup.class);
     private final PageSaveBilling.PageSave save = mock(PageSaveBilling.PageSave.class);
     private final RecipeParser parser = new RecipeParser();
     private final StorageInfo storage = StorageInfo.builder().type(StorageType.DROPBOX).connected(true)
@@ -58,9 +60,10 @@ class RecipePageSaverTest {
     @BeforeEach
     void setUp() {
         saver = new RecipePageSaver(parser, new RecipeValidationService(), URLS, Clock.fixed(NOW, ZoneOffset.UTC));
+        when(provider.lookUpPage(TOKEN, FOLDER, PAGE)).thenReturn(lookup);
         when(provider.resolveFileName(anyString(), anyString(), anyString(), any()))
                 .thenAnswer(inv -> inv.getArgument(2, String.class).toLowerCase() + "--new.yaml");
-        when(provider.uploadRecipeYaml(anyString(), anyString(), anyString(), anyString(), any()))
+        when(provider.uploadRecipeYaml(anyString(), anyString(), anyString(), anyString(), any(), any()))
                 .thenAnswer(inv -> new DriveService.UploadResult("new-" + inv.getArgument(2), "url-new"));
     }
 
@@ -89,7 +92,7 @@ class RecipePageSaverTest {
     }
 
     private void pageHas(StorageProvider.SourceFile... files) {
-        when(provider.findRecipeFilesByPage(TOKEN, FOLDER, PAGE)).thenReturn(List.of(files));
+        when(lookup.files()).thenReturn(List.of(files));
     }
 
     private static StorageProvider.SourceFile file(String id, int output) {
@@ -102,13 +105,13 @@ class RecipePageSaverTest {
 
     private Recipe writtenInPlace(String fileId) {
         ArgumentCaptor<String> yaml = ArgumentCaptor.forClass(String.class);
-        verify(provider).updateFileContent(eq(TOKEN), eq(fileId), yaml.capture());
+        verify(provider).overwriteRecipeFile(eq(TOKEN), eq(FOLDER), argThat(file -> file.id().equals(fileId)), yaml.capture());
         return parser.parse(yaml.getValue());
     }
 
     private Recipe uploaded(String fileName) {
         ArgumentCaptor<String> yaml = ArgumentCaptor.forClass(String.class);
-        verify(provider).uploadRecipeYaml(eq(TOKEN), eq(FOLDER), eq(fileName), yaml.capture(), any());
+        verify(provider).uploadRecipeYaml(eq(TOKEN), eq(FOLDER), eq(fileName), yaml.capture(), any(), any());
         return parser.parse(yaml.getValue());
     }
 
@@ -118,7 +121,7 @@ class RecipePageSaverTest {
 
         assertThat(results).containsExactly(new RecipeItemResult("Pie", "new-pie--new.yaml", "url-new"));
         verify(provider).uploadRecipeYaml(eq(TOKEN), eq(FOLDER), eq("pie--new.yaml"), anyString(),
-                eq(new StorageProvider.SourceTag(PAGE, 1)));
+                eq(new StorageProvider.SourceTag(PAGE, 1)), any());
         Recipe written = uploaded("pie--new.yaml");
         assertThat(written.metadata().extractedAt()).isEqualTo(NOW);
         assertThat(written.metadata().sourceHash()).isEqualTo(RecipeSourceHash.of(pie()));
@@ -136,8 +139,8 @@ class RecipePageSaverTest {
         assertThat(results).containsExactly(new RecipeItemResult("Pie", "f1", "url-f1"));
         verify(save).release();
         verify(save, never()).spend();
-        verify(provider, never()).updateFileContent(any(), any(), any());
-        verify(provider, never()).uploadRecipeYaml(any(), any(), any(), any(), any());
+        verify(provider, never()).overwriteRecipeFile(any(), any(), any(), any());
+        verify(provider, never()).uploadRecipeYaml(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -170,7 +173,7 @@ class RecipePageSaverTest {
         assertThat(written.metadata().dateCreated()).isEqualTo(LocalDate.of(2025, 5, 6));
         assertThat(written.userTags()).containsExactly("weeknight");
         assertThat(written.userNotes()).isEqualTo("less sugar");
-        verify(provider, never()).uploadRecipeYaml(any(), any(), any(), any(), any());
+        verify(provider, never()).uploadRecipeYaml(any(), any(), any(), any(), any(), any());
         verify(provider, never()).resolveFileName(any(), any(), any(), any());
         verify(save).spend();
     }
@@ -207,7 +210,7 @@ class RecipePageSaverTest {
 
         assertThat(results).extracting(RecipeItemResult::title).containsExactly("Pie", "Tart");
         verify(provider).uploadRecipeYaml(any(), any(), eq("tart--new.yaml"), any(),
-                eq(new StorageProvider.SourceTag(PAGE, 2)));
+                eq(new StorageProvider.SourceTag(PAGE, 2)), any());
         verify(save, times(1)).spend();
     }
 
@@ -225,7 +228,7 @@ class RecipePageSaverTest {
     @Test
     void aTitleOnlyDropboxFileFromThisPageIsRenamedWithItsUserData() throws Exception {
         var titleOnly = new StorageProvider.SourceFile("id:old", "pie.yaml", 0, "url-old", MODIFIED);
-        when(provider.findTitleOnlyRecipeFile(TOKEN, FOLDER, "Pie")).thenReturn(Optional.of(titleOnly));
+        when(lookup.titleOnly("Pie")).thenReturn(Optional.of(titleOnly));
         when(provider.getFileContent(TOKEN, "id:old")).thenReturn(stored(recipe("Pie", "Old step"), null, null));
 
         List<RecipeItemResult> results = saveAll(pie());
@@ -235,14 +238,13 @@ class RecipePageSaverTest {
         assertThat(written.metadata().dateCreated()).isEqualTo(LocalDate.of(2025, 5, 6));
         assertThat(written.userTags()).containsExactly("weeknight");
         verify(provider).deleteTitleOnlyRecipeFile(TOKEN, titleOnly);
-        verify(provider, never()).findRecipeYaml(any(), any(), any());
-        verify(save).spend();
+                verify(save).spend();
     }
 
     @Test
     void anUnchangedTitleOnlyFileIsFreeAndKeepsItsName() throws Exception {
         var titleOnly = new StorageProvider.SourceFile("id:old", "pie.yaml", 0, "url-old", MODIFIED);
-        when(provider.findTitleOnlyRecipeFile(TOKEN, FOLDER, "Pie")).thenReturn(Optional.of(titleOnly));
+        when(lookup.titleOnly("Pie")).thenReturn(Optional.of(titleOnly));
         when(provider.getFileContent(TOKEN, "id:old")).thenReturn(storedUnchanged(pie(), NOW.minusSeconds(60)));
 
         assertThat(saveAll(pie())).containsExactly(new RecipeItemResult("Pie", "id:old", "url-old"));
@@ -253,7 +255,7 @@ class RecipePageSaverTest {
     @Test
     void aTitleOnlyFileFromAnotherSourceIsLeftAlone() throws Exception {
         var titleOnly = new StorageProvider.SourceFile("id:other", "pie.yaml", 0, "url-other", MODIFIED);
-        when(provider.findTitleOnlyRecipeFile(TOKEN, FOLDER, "Pie")).thenReturn(Optional.of(titleOnly));
+        when(lookup.titleOnly("Pie")).thenReturn(Optional.of(titleOnly));
         Recipe other = new Recipe(true, "1.0.0", "1.0.0",
                 new RecipeMetadata("Pie", "https://other.example/pie", null, "en", null, null, null, 4,
                         null, null, null, null, null),
@@ -271,7 +273,7 @@ class RecipePageSaverTest {
     @Test
     void anUnreadableTitleOnlyFileIsLeftAlone() {
         var titleOnly = new StorageProvider.SourceFile("id:bad", "pie.yaml", 0, "url-bad", MODIFIED);
-        when(provider.findTitleOnlyRecipeFile(TOKEN, FOLDER, "Pie")).thenReturn(Optional.of(titleOnly));
+        when(lookup.titleOnly("Pie")).thenReturn(Optional.of(titleOnly));
         when(provider.getFileContent(TOKEN, "id:bad")).thenReturn("not: [valid");
 
         saveAll(pie());
@@ -283,7 +285,7 @@ class RecipePageSaverTest {
     @Test
     void aFailedDeleteAfterTheRenameStillSucceeds() throws Exception {
         var titleOnly = new StorageProvider.SourceFile("id:old", "pie.yaml", 0, "url-old", MODIFIED);
-        when(provider.findTitleOnlyRecipeFile(TOKEN, FOLDER, "Pie")).thenReturn(Optional.of(titleOnly));
+        when(lookup.titleOnly("Pie")).thenReturn(Optional.of(titleOnly));
         when(provider.getFileContent(TOKEN, "id:old")).thenReturn(stored(pie(), null, null));
         doThrow(new IllegalStateException("dropbox 500")).when(provider).deleteTitleOnlyRecipeFile(TOKEN, titleOnly);
 
@@ -293,26 +295,49 @@ class RecipePageSaverTest {
 
     @Test
     void aLookupFailureReleasesAndFails() {
-        when(provider.findRecipeFilesByPage(TOKEN, FOLDER, PAGE)).thenThrow(new IllegalStateException("drive 503"));
+        when(provider.lookUpPage(TOKEN, FOLDER, PAGE)).thenThrow(new IllegalStateException("drive 503"));
 
         assertThatThrownBy(() -> saveAll(pie())).hasMessage("drive 503");
         verify(save).release();
-        verify(provider, never()).uploadRecipeYaml(any(), any(), any(), any(), any());
+        verify(provider, never()).uploadRecipeYaml(any(), any(), any(), any(), any(), any());
     }
 
     @Test
     void aFailedReadOfTheSameNamedFileReleasesAndWritesNothing() {
-        when(provider.findRecipeYaml(TOKEN, FOLDER, "pie--new.yaml")).thenThrow(new IllegalStateException("drive 500"));
+        when(lookup.named("pie--new.yaml")).thenThrow(new IllegalStateException("drive 500"));
 
         assertThatThrownBy(() -> saveAll(pie())).hasMessage("drive 500");
         verify(save).release();
         verify(save, never()).spend();
-        verify(provider, never()).uploadRecipeYaml(any(), any(), any(), any(), any());
+        verify(provider, never()).uploadRecipeYaml(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void aSameNamedFileIsReadOnceAndReplacedWithItsUserData() throws Exception {
+        var sameName = new StorageProvider.SourceFile("f7", "pie--new.yaml", 0, "url-f7", MODIFIED);
+        when(lookup.named("pie--new.yaml")).thenReturn(Optional.of(sameName));
+        when(provider.getFileContent(TOKEN, "f7")).thenReturn(stored(pie(), null, null));
+
+        saveAll(pie());
+
+        verify(provider).uploadRecipeYaml(any(), any(), eq("pie--new.yaml"), any(), any(), eq(Optional.of(sameName)));
+        assertThat(uploaded("pie--new.yaml").userTags()).containsExactly("weeknight");
+        verify(lookup, times(1)).named(any());
+    }
+
+    @Test
+    void aSecondOutputWithTheSameNameReplacesTheFirst() {
+        saveAll(pie(), pie());
+
+        ArgumentCaptor<Optional<StorageProvider.SourceFile>> replaced = ArgumentCaptor.captor();
+        verify(provider, times(2)).uploadRecipeYaml(any(), any(), eq("pie--new.yaml"), any(), any(), replaced.capture());
+        assertThat(replaced.getAllValues().get(0)).isEmpty();
+        assertThat(replaced.getAllValues().get(1)).map(StorageProvider.SourceFile::id).contains("new-pie--new.yaml");
     }
 
     @Test
     void aRejectedFirstWriteReleases() {
-        when(provider.uploadRecipeYaml(anyString(), anyString(), anyString(), anyString(), any()))
+        when(provider.uploadRecipeYaml(anyString(), anyString(), anyString(), anyString(), any(), any()))
                 .thenThrow(new RuntimeException("wrapped",
                         HttpClientErrorException.create(HttpStatus.FORBIDDEN, "Forbidden", null, null, null)));
 
@@ -323,7 +348,7 @@ class RecipePageSaverTest {
 
     @Test
     void aTimedOutWriteKeepsTheReservation() {
-        when(provider.uploadRecipeYaml(anyString(), anyString(), anyString(), anyString(), any()))
+        when(provider.uploadRecipeYaml(anyString(), anyString(), anyString(), anyString(), any(), any()))
                 .thenThrow(new ResourceAccessException("read timed out"));
 
         assertThatThrownBy(() -> saveAll(pie())).isInstanceOf(ResourceAccessException.class);
@@ -333,7 +358,7 @@ class RecipePageSaverTest {
 
     @Test
     void aServerErrorOnWriteKeepsTheReservation() {
-        when(provider.uploadRecipeYaml(anyString(), anyString(), anyString(), anyString(), any()))
+        when(provider.uploadRecipeYaml(anyString(), anyString(), anyString(), anyString(), any(), any()))
                 .thenThrow(HttpServerErrorException.create(HttpStatus.BAD_GATEWAY, "Bad Gateway", null, null, null));
 
         assertThatThrownBy(() -> saveAll(pie())).isInstanceOf(HttpServerErrorException.class);
@@ -342,7 +367,7 @@ class RecipePageSaverTest {
 
     @Test
     void aPartialWriteKeepsTheReservationEvenOnARejection() {
-        when(provider.uploadRecipeYaml(anyString(), anyString(), eq("tart--new.yaml"), anyString(), any()))
+        when(provider.uploadRecipeYaml(anyString(), anyString(), eq("tart--new.yaml"), anyString(), any(), any()))
                 .thenThrow(HttpClientErrorException.create(HttpStatus.FORBIDDEN, "Forbidden", null, null, null));
 
         assertThatThrownBy(() -> saveAll(pie(), recipe("Tart", "Chill")))
@@ -366,7 +391,7 @@ class RecipePageSaverTest {
 
         assertThatThrownBy(() -> saveAll(pie())).hasMessageContaining("Failed to convert recipe to YAML");
         verify(save).release();
-        verify(provider, never()).uploadRecipeYaml(any(), any(), any(), any(), any());
+        verify(provider, never()).uploadRecipeYaml(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -452,14 +477,14 @@ class RecipePageSaverTest {
     @Test
     void twoOutputsWithOneTitleCannotBothClaimTheTitleOnlyFile() throws Exception {
         var titleOnly = new StorageProvider.SourceFile("id:old", "pie.yaml", 0, "url-old", MODIFIED);
-        when(provider.findTitleOnlyRecipeFile(TOKEN, FOLDER, "Pie")).thenReturn(Optional.of(titleOnly));
+        when(lookup.titleOnly("Pie")).thenReturn(Optional.of(titleOnly));
         when(provider.getFileContent(TOKEN, "id:old")).thenReturn(stored(recipe("Pie", "Old step"), null, null));
 
         saveAll(pie(), pie());
 
         ArgumentCaptor<String> yaml = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<StorageProvider.SourceTag> tag = ArgumentCaptor.forClass(StorageProvider.SourceTag.class);
-        verify(provider, times(2)).uploadRecipeYaml(eq(TOKEN), eq(FOLDER), anyString(), yaml.capture(), tag.capture());
+        verify(provider, times(2)).uploadRecipeYaml(eq(TOKEN), eq(FOLDER), anyString(), yaml.capture(), tag.capture(), any());
         assertThat(tag.getAllValues()).extracting(StorageProvider.SourceTag::output).containsExactly(1, 2);
         assertThat(parser.parse(yaml.getAllValues().get(0)).userTags()).containsExactly("weeknight");
         assertThat(parser.parse(yaml.getAllValues().get(1)).userTags()).isEmpty();

@@ -378,20 +378,28 @@ class GoogleDriveServiceTest {
     }
 
     @Test
-    void findFileContent_downloadsExistingFileByName() {
+    void findFile_returnsTheIdOfTheFileWithThatName() {
         when(googleDrive.getFile("a.yaml", "folder", "token"))
                 .thenReturn(java.util.Optional.of(new GoogleDrive.Item("file-1", "a.yaml")));
-        when(googleDrive.downloadFileAsString("token", "file-1")).thenReturn("yaml");
+        when(googleDrive.getFile("b.yaml", "folder", "token")).thenReturn(java.util.Optional.empty());
 
-        assertThat(googleDriveService.findFileContent("token", "folder", "a.yaml")).contains("yaml");
+        assertThat(googleDriveService.findFile("token", "folder", "a.yaml")).contains("file-1");
+        assertThat(googleDriveService.findFile("token", "folder", "b.yaml")).isEmpty();
     }
 
     @Test
-    void findFileContent_emptyWhenNoSuchFile() {
-        when(googleDrive.getFile("a.yaml", "folder", "token")).thenReturn(java.util.Optional.empty());
+    void uploadAfterALookupDoesNotSearchAgain() {
+        var tags = java.util.Map.of("sarOutput", "1");
+        var known = new GoogleDrive.Item("file-1", "a.yaml");
+        when(googleDrive.updateFile(known, "yaml", tags, "token")).thenReturn(known);
+        when(googleDrive.createFile("b.yaml", "folder", "yaml", tags, "token"))
+                .thenReturn(new GoogleDrive.Item("file-2", "b.yaml"));
 
-        assertThat(googleDriveService.findFileContent("token", "folder", "a.yaml")).isEmpty();
-        verify(googleDrive, never()).downloadFileAsString(any(), any());
+        assertThat(googleDriveService.uploadRecipeYaml("token", "folder", "a.yaml", "yaml", tags,
+                java.util.Optional.of("file-1")).fileId()).isEqualTo("file-1");
+        assertThat(googleDriveService.uploadRecipeYaml("token", "folder", "b.yaml", "yaml", tags,
+                java.util.Optional.empty()).fileId()).isEqualTo("file-2");
+        verify(googleDrive, never()).getFile(any(), any(), any());
     }
 
     @Test

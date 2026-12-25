@@ -368,8 +368,9 @@ class AddRecipeIT {
         // Verify Google Drive operations
         // The flow now uses the cached folderId from storage, so it searches for the
         // file directly
-        verify(getRequestedFor(urlPathEqualTo("/files"))
+        verify(1, getRequestedFor(urlPathEqualTo("/files"))
                 .withQueryParam("q", containing("chocolate-chip-cookies.yaml")));
+        verify(2, getRequestedFor(urlPathEqualTo("/files"))); // by page key and by name
         // Metadata (with the page tag) and content go up in one multipart request
         verify(1, postRequestedFor(urlPathEqualTo("/files"))
                 .withQueryParam("uploadType", equalTo("multipart"))

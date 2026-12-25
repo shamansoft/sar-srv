@@ -43,28 +43,45 @@ public class GoogleDriveStorageProvider implements StorageProvider {
 
     @Override
     public DriveService.UploadResult uploadRecipeYaml(String accessToken, String folderId, String fileName,
-                                                      String content, SourceTag source) {
+                                                      String content, SourceTag source, Optional<SourceFile> existing) {
         return googleDriveService.uploadRecipeYaml(accessToken, folderId, fileName, content, Map.of(
                 GoogleDrive.SAR_PAGE_KEY, source.pageKey(),
-                GoogleDrive.SAR_OUTPUT, String.valueOf(source.output())));
+                GoogleDrive.SAR_OUTPUT, String.valueOf(source.output())), existing.map(SourceFile::id));
     }
 
-    /**
-     * Matches the {@code sarPageKey} app property; a file without a readable {@code sarOutput} counts as
-     * output 1.
-     */
     @Override
-    public List<SourceFile> findRecipeFilesByPage(String accessToken, String folderId, String pageKey) {
-        return googleDriveService.findFilesByPageKey(accessToken, folderId, pageKey).stream()
+    public void overwriteRecipeFile(String accessToken, String folderId, SourceFile file, String content) {
+        googleDriveService.updateFileContent(accessToken, file.id(), content);
+    }
+
+    @Override
+    public PageLookup lookUpPage(String accessToken, String folderId, String pageKey) {
+        List<SourceFile> files = googleDriveService.findFilesByPageKey(accessToken, folderId, pageKey).stream()
                 .map(f -> new SourceFile(f.id(), f.name(), outputIndex(f.appProperties().get(GoogleDrive.SAR_OUTPUT)),
-                        new GoogleDrive.Item(f.id(), f.name()).url(), SourceFile.parseTime(f.modifiedTime())))
+                        url(f.id(), f.name()), SourceFile.parseTime(f.modifiedTime())))
                 .toList();
+        return new PageLookup() {
+            @Override
+            public List<SourceFile> files() {
+                return files;
+            }
+
+            /** Drive files are matched by name on save, so there is no separate title-only file to claim. */
+            @Override
+            public Optional<SourceFile> titleOnly(String title) {
+                return Optional.empty();
+            }
+
+            @Override
+            public Optional<SourceFile> named(String fileName) {
+                return googleDriveService.findFile(accessToken, folderId, fileName)
+                        .map(id -> new SourceFile(id, fileName, 0, url(id, fileName), null));
+            }
+        };
     }
 
-    /** Drive files are matched by name on save, so there is no separate title-only file to claim. */
-    @Override
-    public Optional<SourceFile> findTitleOnlyRecipeFile(String accessToken, String folderId, String title) {
-        return Optional.empty();
+    private static String url(String id, String name) {
+        return new GoogleDrive.Item(id, name).url();
     }
 
     @Override
@@ -72,6 +89,7 @@ public class GoogleDriveStorageProvider implements StorageProvider {
         throw new UnsupportedOperationException("Google Drive recipe files are never renamed by deletion");
     }
 
+    /** A file without a readable {@code sarOutput} counts as output 1. */
     private static int outputIndex(String value) {
         try {
             return value == null ? 1 : Math.max(1, Integer.parseInt(value));
@@ -103,11 +121,6 @@ public class GoogleDriveStorageProvider implements StorageProvider {
     @Override
     public GoogleDrive.DriveFileMetadata getFileMetadata(String accessToken, String fileId) {
         return googleDriveService.getFileMetadata(accessToken, fileId);
-    }
-
-    @Override
-    public Optional<String> findRecipeYaml(String accessToken, String folderId, String fileName) {
-        return googleDriveService.findFileContent(accessToken, folderId, fileName);
     }
 
     @Override

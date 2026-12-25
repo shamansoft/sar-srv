@@ -111,7 +111,7 @@ class EntitlementEndToEndTest {
         when(transformer.transform(anyString(), anyString())).thenReturn(Transformer.Response.recipe(recipe()));
         when(recipeValidationService.toYaml(any(Recipe.class))).thenReturn("yaml");
         when(driveService.generateFileName(anyString())).thenReturn("pie.yaml");
-        when(driveService.uploadRecipeYaml(any(), any(), any(), any(), any()))
+        when(driveService.uploadRecipeYaml(any(), any(), any(), any(), any(), any()))
                 .thenReturn(new DriveService.UploadResult("file-1", "https://drive/file-1"));
         when(store.settle(anyString(), anyString(), any(), any()))
                 .thenReturn(ApiFutures.immediateFuture(new Settlement(EntryType.SPEND, Funding.FREE, 1)));
@@ -193,7 +193,7 @@ class EntitlementEndToEndTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
         assertThat(response.getBody()).containsEntry("error", "Service Unavailable");
         verify(transformer, never()).transform(anyString(), anyString());
-        verify(driveService, never()).uploadRecipeYaml(any(), any(), any(), any(), any());
+        verify(driveService, never()).uploadRecipeYaml(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -206,7 +206,7 @@ class EntitlementEndToEndTest {
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
         verify(transformer, never()).transform(anyString(), anyString());
-        verify(driveService, never()).uploadRecipeYaml(any(), any(), any(), any(), any());
+        verify(driveService, never()).uploadRecipeYaml(any(), any(), any(), any(), any(), any());
         verify(store, never()).settle(any(), any(), any(), any());
     }
 
@@ -234,7 +234,7 @@ class EntitlementEndToEndTest {
         assertThat(response.getHeaders().getFirst("X-Quota-Outcome")).isEqualTo("ALLOWED_PAID");
         verify(store, never()).reserve(any(), any(), any(), anyLong(), anyLong());
         verify(store, never()).settle(any(), any(), any(), any());
-        verify(driveService).uploadRecipeYaml(any(), any(), any(), any(), any());
+        verify(driveService).uploadRecipeYaml(any(), any(), any(), any(), any(), any());
     }
 
     /** A string that is no URL is refused before any billing call. */

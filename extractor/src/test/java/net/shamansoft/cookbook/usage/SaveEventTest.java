@@ -69,6 +69,35 @@ class SaveEventTest {
     }
 
     @Test
+    void printsTheTimeOfEachStep(CapturedOutput output) {
+        assertThatThrownBy(() -> SaveEvent.record("url", () -> {
+            SaveEvent.current().time(SaveEvent.Step.STORAGE_FIND, () -> pause(20));
+            SaveEvent.current().time(SaveEvent.Step.STORAGE_FIND, () -> pause(20));
+            ModelCall call = ModelCall.start("gemini", "flash", "extract");
+            pause(20);
+            call.finish("SUCCESS", true);
+            return SaveEvent.current().time(SaveEvent.Step.STORAGE_WRITE, () -> {
+                pause(20);
+                throw new java.io.IOException("x");
+            });
+        })).isInstanceOf(java.io.IOException.class);
+
+        JsonNode event = events(output, "save").getFirst();
+        assertThat(event.path("storage_find_ms").asInt()).isGreaterThanOrEqualTo(40);
+        assertThat(event.path("model_ms").asInt()).isGreaterThanOrEqualTo(20);
+        assertThat(event.path("storage_write_ms").asInt()).isGreaterThanOrEqualTo(20);
+        for (String step : List.of("connect_ms", "reserve_ms", "cache_ms", "page_ms", "settle_ms")) {
+            assertThat(event.path(step).isNumber()).as(step).isTrue();
+            assertThat(event.path(step).asInt()).as(step).isZero();
+        }
+    }
+
+    private static Void pause(long millis) throws InterruptedException {
+        Thread.sleep(millis);
+        return null;
+    }
+
+    @Test
     void failedLookupIsNotCountedAsAMiss(CapturedOutput output) {
         SaveEvent.record("page", () -> {
             SaveEvent.current().cache("lookup_failed");

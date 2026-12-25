@@ -31,26 +31,25 @@ public interface StorageProvider {
     FolderRef getOrCreateFolder(String accessToken, String folderName);
 
     /**
-     * Creates or overwrites the recipe file, marking it with the page output it was saved from.
+     * Writes a recipe file under {@code fileName}, marking it with the page output it was saved from.
+     *
+     * @param existing the file with that name, which the write replaces; empty when {@link PageLookup#named} found
+     *                 none, and then no second lookup is made
      */
     DriveService.UploadResult uploadRecipeYaml(String accessToken, String folderId, String fileName, String content,
-                                               SourceTag source);
+                                               SourceTag source, Optional<SourceFile> existing);
 
     /**
-     * Recipe files in the folder that were saved from the page with this key. Google Drive matches the
-     * {@code sarPageKey} app property; Dropbox lists the folder and matches the page-key suffix in file
-     * names. Neither uses full-text search. Files saved before page tagging are not found: on Drive a
-     * re-save by name adds the tag, and on Dropbox a re-save renames a title-only file of the same source
-     * (see {@link #findTitleOnlyRecipeFile}).
+     * Replaces the content of a file that {@link #lookUpPage} found, keeping its id and name.
      */
-    List<SourceFile> findRecipeFilesByPage(String accessToken, String folderId, String pageKey);
+    void overwriteRecipeFile(String accessToken, String folderId, SourceFile file, String content);
 
     /**
-     * A recipe file saved before page tagging under the title-only name ({@code <title>.yaml}), if the
-     * provider names files that way and one exists. Only Dropbox does; the caller decides whether the file
-     * belongs to the page before claiming it. The returned file has output 0.
+     * Looks into the recipe folder for one page save. Dropbox answers everything from one folder listing; Google
+     * Drive searches by page key and, only when asked, by name. Neither uses full-text search. A failed call throws,
+     * so a save never mistakes an error for "no such file".
      */
-    Optional<SourceFile> findTitleOnlyRecipeFile(String accessToken, String folderId, String title);
+    PageLookup lookUpPage(String accessToken, String folderId, String pageKey);
 
     /**
      * Deletes a title-only recipe file after its content was rewritten under the page-suffixed name.
@@ -70,16 +69,32 @@ public interface StorageProvider {
     GoogleDrive.DriveFileMetadata getFileMetadata(String accessToken, String fileId);
 
     /**
-     * Content of the recipe file with this name in the folder, if one exists (used to keep user data on re-save).
-     */
-    Optional<String> findRecipeYaml(String accessToken, String folderId, String fileName);
-
-    /**
      * Replace the content of an existing file addressed by id, keeping its id and name.
      */
     void updateFileContent(String accessToken, String fileId, String content);
 
     record FolderRef(String id, String name) {
+    }
+
+    /** The files in the recipe folder that matter to one page save. */
+    interface PageLookup {
+
+        /**
+         * Recipe files saved from this page. Google Drive matches the {@code sarPageKey} app property, Dropbox the
+         * page-key suffix in file names. Files saved before page tagging are not among them: on Drive a re-save by
+         * name adds the tag, and on Dropbox a re-save renames a title-only file of the same source.
+         */
+        List<SourceFile> files();
+
+        /**
+         * A recipe file saved before page tagging under the title-only name ({@code <title>.yaml}), if the provider
+         * names files that way and one exists. Only Dropbox does; the caller decides whether the file belongs to the
+         * page before claiming it. The returned file has output 0.
+         */
+        Optional<SourceFile> titleOnly(String title);
+
+        /** The file that a new file with this name would replace. */
+        Optional<SourceFile> named(String fileName);
     }
 
     /**

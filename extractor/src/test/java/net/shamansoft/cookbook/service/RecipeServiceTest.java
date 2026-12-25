@@ -23,6 +23,7 @@ class RecipeServiceTest {
         // Arrange: minimal happy path with many dependencies mocked
         UrlKeyService urlKeyService = mock(UrlKeyService.class);
         StorageProvider driveService = mock(StorageProvider.class);
+        when(driveService.lookUpPage(any(), any(), any())).thenReturn(mock(StorageProvider.PageLookup.class));
         StorageProviderResolver storageProviderResolver = mock(StorageProviderResolver.class);
         when(storageProviderResolver.resolve(any(net.shamansoft.cookbook.dto.StorageType.class))).thenReturn(driveService);
         StorageService storageService = mock(StorageService.class);
@@ -61,7 +62,7 @@ class RecipeServiceTest {
 
         when(driveService.resolveFileName(any(), any(), anyString(), any())).thenReturn("file.yaml");
         DriveService.UploadResult uploadResult = new DriveService.UploadResult("id1", "https://drive/file");
-        when(driveService.uploadRecipeYaml(anyString(), anyString(), anyString(), anyString(), any())).thenReturn(uploadResult);
+        when(driveService.uploadRecipeYaml(anyString(), anyString(), anyString(), anyString(), any(), any())).thenReturn(uploadResult);
 
         // Build service (AdaptiveCleaningTransformerService now owns cleaning; no HtmlCleaner in RecipeService)
         Compressor compressor = mock(Compressor.class);

@@ -189,7 +189,7 @@ class RecipeControllerSBTest {
         when(transformer.transform(eq("raw html"), anyString()))
                 .thenReturn(Transformer.Response.recipe(testRecipe));
         when(googleDriveService.generateFileName("Title")).thenReturn("Title.yaml");
-        when(googleDriveService.uploadRecipeYaml(any(), any(), any(), any(), any()))
+        when(googleDriveService.uploadRecipeYaml(any(), any(), any(), any(), any(), any()))
                 .thenReturn(new DriveService.UploadResult("file-id", "http://example.com/file-id"));
 
         HttpEntity<Request> requestEntity = new HttpEntity<>(request, createHeadersWithOAuthToken());
@@ -212,7 +212,7 @@ class RecipeControllerSBTest {
         when(transformer.transform(eq("raw html"), anyString()))
                 .thenReturn(Transformer.Response.recipe(testRecipe));
         when(googleDriveService.generateFileName("Title")).thenReturn("Title.yaml");
-        when(googleDriveService.uploadRecipeYaml(any(), any(), any(), any(), any()))
+        when(googleDriveService.uploadRecipeYaml(any(), any(), any(), any(), any(), any()))
                 .thenReturn(new DriveService.UploadResult("file-id", "http://example.com/file-id"));
 
         HttpEntity<Request> requestEntity = new HttpEntity<>(request, createHeadersWithOAuthToken());
@@ -234,7 +234,7 @@ class RecipeControllerSBTest {
         when(transformer.transformMarkdown("# md", "http://example.com"))
                 .thenReturn(Transformer.Response.recipe(createTestRecipe()));
         when(googleDriveService.generateFileName(anyString())).thenReturn("Title.yaml");
-        when(googleDriveService.uploadRecipeYaml(any(), any(), any(), any(), any()))
+        when(googleDriveService.uploadRecipeYaml(any(), any(), any(), any(), any(), any()))
                 .thenReturn(new DriveService.UploadResult("file-id", "http://example.com/file-id"));
 
         ResponseEntity<RecipeResponse> response = restTemplate.postForEntity(
@@ -348,7 +348,7 @@ class RecipeControllerSBTest {
         when(transformer.transform(eq("raw html"), anyString()))
                 .thenReturn(Transformer.Response.recipe(testRecipe));
         when(googleDriveService.generateFileName("Title")).thenReturn("Title.yaml");
-        when(googleDriveService.uploadRecipeYaml(any(), any(), any(), any(), any()))
+        when(googleDriveService.uploadRecipeYaml(any(), any(), any(), any(), any(), any()))
                 .thenReturn(new DriveService.UploadResult("file-id", "http://example.com/file-id"));
 
         // When
