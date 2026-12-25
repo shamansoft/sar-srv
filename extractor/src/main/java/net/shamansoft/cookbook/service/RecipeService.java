@@ -95,7 +95,7 @@ public class RecipeService {
      * request never calls the model. A failure before anything is written releases the reservation.
      */
     private RecipeResponse extractAndStore(String userId, String url, String title, PageSource source) throws IOException {
-        StorageInfo storage = storageService.getStorageInfo(userId);
+        StorageInfo storage = SaveEvent.current().time(SaveEvent.Step.CONNECT, () -> storageService.getStorageInfo(userId));
 
         if (storage.folderId() == null) {
             throw new StorageNotConnectedException(
@@ -106,7 +106,8 @@ public class RecipeService {
         SaveEvent.current().phase(SaveEvent.Phase.INPUT);
         String pageKey = PageKey.forUrl(urlKeyService, url);
         SaveEvent.current().phase(SaveEvent.Phase.BILLING);
-        PageSaveBilling.PageSave save = pageSaveBilling.begin(userId, pageKey);
+        PageSaveBilling.PageSave save = SaveEvent.current().time(SaveEvent.Step.RESERVE,
+                () -> pageSaveBilling.begin(userId, pageKey));
         SaveEvent.current().phase(SaveEvent.Phase.EXTRACT);
 
         CachedExtraction extraction;
@@ -150,7 +151,7 @@ public class RecipeService {
      * The page key of a custom recipe is the submitted (decompressed) text, even when a URL is given.
      */
     public RecipeResponse createRecipeFromDescription(String userId, String description, String title, String url, Compression compression) throws IOException {
-        StorageInfo storage = storageService.getStorageInfo(userId);
+        StorageInfo storage = SaveEvent.current().time(SaveEvent.Step.CONNECT, () -> storageService.getStorageInfo(userId));
 
         if (storage.folderId() == null) {
             throw new StorageNotConnectedException(
@@ -164,7 +165,8 @@ public class RecipeService {
         String plainDescription = decompressContent(description, compression);
         String pageKey = PageKey.forContent(plainDescription);
         SaveEvent.current().phase(SaveEvent.Phase.BILLING);
-        PageSaveBilling.PageSave save = pageSaveBilling.begin(userId, pageKey);
+        PageSaveBilling.PageSave save = SaveEvent.current().time(SaveEvent.Step.RESERVE,
+                () -> pageSaveBilling.begin(userId, pageKey));
         SaveEvent.current().phase(SaveEvent.Phase.EXTRACT);
 
         List<Recipe> recipes;
@@ -226,7 +228,8 @@ public class RecipeService {
      */
     CachedExtraction createOrGetCached(String url, PageSource source) throws IOException {
         String urlKey = urlKeyService.generateUrlKey(url);
-        Optional<RecipeStoreService.CachedRecipes> cached = recipeStoreService.findCachedRecipes(urlKey);
+        Optional<RecipeStoreService.CachedRecipes> cached = SaveEvent.current().time(
+                SaveEvent.Step.CACHE, () -> recipeStoreService.findCachedRecipes(urlKey));
         if (cached.isPresent()) {
             RecipeStoreService.CachedRecipes hit = cached.get();
             if (!source.provided() && hit.isFresh(clock)) {
@@ -260,7 +263,10 @@ public class RecipeService {
         String fingerprint = pageFingerprintService.fingerprint(page);
         Instant extractedAt = clock.instant();
         var response = transform(url, urlKey, page);
-        store(url, urlKey, page, fingerprint, extractedAt, response);
+        SaveEvent.current().time(SaveEvent.Step.CACHE, () -> {
+            store(url, urlKey, page, fingerprint, extractedAt, response);
+            return null;
+        });
         return new CachedExtraction(response, extractedAt, false);
     }
 
@@ -280,7 +286,10 @@ public class RecipeService {
             return CachedExtraction.fromCache(hit);
         }
         SaveEvent.current().cache("refreshed");
-        store(url, urlKey, page, fingerprint, extractedAt, response);
+        SaveEvent.current().time(SaveEvent.Step.CACHE, () -> {
+            store(url, urlKey, page, fingerprint, extractedAt, response);
+            return null;
+        });
         return new CachedExtraction(response, extractedAt, false);
     }
 
@@ -543,7 +552,7 @@ public class RecipeService {
 
         PageContent load() throws IOException {
             if (page == null) {
-                page = loader.load();
+                page = SaveEvent.current().time(SaveEvent.Step.PAGE, loader::load);
             }
             return page;
         }

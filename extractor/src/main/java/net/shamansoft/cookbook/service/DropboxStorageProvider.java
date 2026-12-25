@@ -63,22 +63,6 @@ public class DropboxStorageProvider implements StorageProvider {
         return generateFileName(title, source);
     }
 
-    /**
-     * The {@code <title>.yaml} file written before page suffixes, if it exists. A lookup error other than
-     * "not found" propagates, so the save fails instead of guessing.
-     */
-    @Override
-    public Optional<SourceFile> findTitleOnlyRecipeFile(String accessToken, String folderId, String title) {
-        String path = joinPath(folderId, generateFileName(title));
-        try {
-            DropboxClient.FileEntry e = dropboxClient.getMetadata(path, accessToken);
-            return Optional.of(new SourceFile(e.id(), e.name(), 0,
-                    webUrl(e.pathDisplay() != null ? e.pathDisplay() : path), SourceFile.parseTime(e.serverModified())));
-        } catch (ClientException notFound) {
-            return Optional.empty();
-        }
-    }
-
     @Override
     public void deleteTitleOnlyRecipeFile(String accessToken, SourceFile file) {
         dropboxClient.delete(fileRef(file.id()), accessToken);
@@ -108,11 +92,18 @@ public class DropboxStorageProvider implements StorageProvider {
 
     @Override
     public DriveService.UploadResult uploadRecipeYaml(String accessToken, String folderId, String fileName,
-                                                      String content, SourceTag source) {
+                                                      String content, SourceTag source, Optional<SourceFile> existing) {
+        // An upload replaces a file with the same path, so it does not matter whether one exists
         String path = joinPath(folderId, fileName);
         DropboxClient.FileEntry entry =
                 dropboxClient.upload(path, content.getBytes(StandardCharsets.UTF_8), accessToken);
         return new DriveService.UploadResult(entry.id(), webUrl(entry.pathDisplay() != null ? entry.pathDisplay() : path));
+    }
+
+    /** Uploads to the listed file's path: one call, where {@link #updateFileContent} first resolves the id. */
+    @Override
+    public void overwriteRecipeFile(String accessToken, String folderId, SourceFile file, String content) {
+        dropboxClient.upload(joinPath(folderId, file.name()), content.getBytes(StandardCharsets.UTF_8), accessToken);
     }
 
     /**
@@ -142,29 +133,62 @@ public class DropboxStorageProvider implements StorageProvider {
     }
 
     /**
-     * Lists the folder (following the cursor) and keeps the files whose name carries this page's short key.
-     * Uses list_folder rather than search, which is not immediately consistent after a write.
+     * Lists the folder once (following the cursor) and answers every question from the listing. Uses list_folder
+     * rather than search, which is not immediately consistent after a write.
      */
     @Override
-    public List<SourceFile> findRecipeFilesByPage(String accessToken, String folderId, String pageKey) {
+    public PageLookup lookUpPage(String accessToken, String folderId, String pageKey) {
         PageKey.requireValid(pageKey);
-        Pattern name = Pattern.compile(".*" + PAGE_SUFFIX + Pattern.quote(PageKey.shortForm(pageKey))
-                + "(?:-(\\d+))?" + Pattern.quote(YAML));
-        List<SourceFile> found = new ArrayList<>();
+        List<DropboxClient.FileEntry> listing = new ArrayList<>();
         DropboxClient.ListResult page = dropboxClient.listFolder(rootPath(folderId), LIST_LIMIT, accessToken);
-        while (true) {
-            for (DropboxClient.FileEntry file : page.files()) {
-                Matcher m = file.name() == null ? null : name.matcher(file.name());
+        listing.addAll(page.files());
+        while (page.hasMore()) {
+            page = dropboxClient.listFolderContinue(page.cursor(), accessToken);
+            listing.addAll(page.files());
+        }
+        return new FolderListing(folderId, pageKey, listing);
+    }
+
+    private final class FolderListing implements PageLookup {
+        private final String folderId;
+        private final Pattern pageFile;
+        private final List<DropboxClient.FileEntry> listing;
+
+        private FolderListing(String folderId, String pageKey, List<DropboxClient.FileEntry> listing) {
+            this.folderId = folderId;
+            this.pageFile = Pattern.compile(".*" + PAGE_SUFFIX + Pattern.quote(PageKey.shortForm(pageKey))
+                    + "(?:-(\\d+))?" + Pattern.quote(YAML));
+            this.listing = listing;
+        }
+
+        @Override
+        public List<SourceFile> files() {
+            List<SourceFile> found = new ArrayList<>();
+            for (DropboxClient.FileEntry file : listing) {
+                Matcher m = file.name() == null ? null : pageFile.matcher(file.name());
                 if (m != null && m.matches()) {
-                    found.add(new SourceFile(file.id(), file.name(), m.group(1) == null ? 1 : Integer.parseInt(m.group(1)),
-                            webUrl(file.pathDisplay() != null ? file.pathDisplay() : joinPath(folderId, file.name())),
-                            SourceFile.parseTime(file.serverModified())));
+                    found.add(sourceFile(file, m.group(1) == null ? 1 : Integer.parseInt(m.group(1))));
                 }
             }
-            if (!page.hasMore()) {
-                return found;
-            }
-            page = dropboxClient.listFolderContinue(page.cursor(), accessToken);
+            return found;
+        }
+
+        @Override
+        public Optional<SourceFile> titleOnly(String title) {
+            return named(generateFileName(title));
+        }
+
+        /** Dropbox paths ignore case, so "Pie.yaml" is the file that an upload of "pie.yaml" replaces. */
+        @Override
+        public Optional<SourceFile> named(String fileName) {
+            return listing.stream().filter(file -> fileName.equalsIgnoreCase(file.name())).findFirst()
+                    .map(file -> sourceFile(file, 0));
+        }
+
+        private SourceFile sourceFile(DropboxClient.FileEntry file, int output) {
+            return new SourceFile(file.id(), file.name(), output,
+                    webUrl(file.pathDisplay() != null ? file.pathDisplay() : joinPath(folderId, file.name())),
+                    SourceFile.parseTime(file.serverModified()));
         }
     }
 
@@ -187,15 +211,6 @@ public class DropboxStorageProvider implements StorageProvider {
     public GoogleDrive.DriveFileMetadata getFileMetadata(String accessToken, String fileId) {
         DropboxClient.FileEntry e = dropboxClient.getMetadata(fileRef(fileId), accessToken);
         return new GoogleDrive.DriveFileMetadata(e.id(), e.name(), mimeTypeForName(e.name()), e.serverModified());
-    }
-
-    @Override
-    public Optional<String> findRecipeYaml(String accessToken, String folderId, String fileName) {
-        try {
-            return Optional.of(dropboxClient.downloadAsString(joinPath(folderId, fileName), accessToken));
-        } catch (ClientException notFound) {
-            return Optional.empty();
-        }
     }
 
     /**

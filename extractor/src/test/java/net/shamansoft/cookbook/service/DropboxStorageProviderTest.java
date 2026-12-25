@@ -72,7 +72,7 @@ class DropboxStorageProviderTest {
         when(dropboxClient.upload(any(), any(), eq("token")))
                 .thenReturn(new DropboxClient.FileEntry("id:abc", "a.yaml", "/a.yaml", null));
 
-        DriveService.UploadResult result = provider.uploadRecipeYaml("token", "", "a.yaml", "yaml-content", TAG);
+        DriveService.UploadResult result = provider.uploadRecipeYaml("token", "", "a.yaml", "yaml-content", TAG, java.util.Optional.empty());
 
         ArgumentCaptor<String> path = ArgumentCaptor.forClass(String.class);
         verify(dropboxClient).upload(path.capture(), any(), eq("token"));
@@ -87,7 +87,7 @@ class DropboxStorageProviderTest {
         when(dropboxClient.upload(any(), any(), eq("token")))
                 .thenReturn(new DropboxClient.FileEntry("id:abc", "a.yaml", "/Sub/a.yaml", null));
 
-        DriveService.UploadResult result = provider.uploadRecipeYaml("token", "/Sub", "a.yaml", "yaml", TAG);
+        DriveService.UploadResult result = provider.uploadRecipeYaml("token", "/Sub", "a.yaml", "yaml", TAG, java.util.Optional.empty());
 
         assertThat(result.fileUrl())
                 .isEqualTo("https://www.dropbox.com/home/Apps/MyKukBuk%20Recipes/Sub/a.yaml");
@@ -109,7 +109,7 @@ class DropboxStorageProviderTest {
         when(dropboxClient.upload(any(), any(), eq("token")))
                 .thenReturn(new DropboxClient.FileEntry("id:abc", "a.yaml", "/MyKukBuk/a.yaml", null));
 
-        provider.uploadRecipeYaml("token", "/MyKukBuk", "a.yaml", "yaml", TAG);
+        provider.uploadRecipeYaml("token", "/MyKukBuk", "a.yaml", "yaml", TAG, java.util.Optional.empty());
 
         ArgumentCaptor<String> path = ArgumentCaptor.forClass(String.class);
         verify(dropboxClient).upload(path.capture(), any(), eq("token"));
@@ -173,21 +173,6 @@ class DropboxStorageProviderTest {
         assertThat(meta.name()).isEqualTo("a.yaml");
         assertThat(meta.mimeType()).isEqualTo("application/x-yaml");
         assertThat(meta.modifiedTime()).isEqualTo("2024-01-15T10:00:00Z");
-    }
-
-    @Test
-    void findRecipeYaml_downloadsByPathInFolder() {
-        when(dropboxClient.downloadAsString("/Recipes/pancakes.yaml", "token")).thenReturn("yaml");
-
-        assertThat(provider.findRecipeYaml("token", "/Recipes", "pancakes.yaml")).contains("yaml");
-    }
-
-    @Test
-    void findRecipeYaml_emptyWhenFileMissing() {
-        when(dropboxClient.downloadAsString("/pancakes.yaml", "token"))
-                .thenThrow(new ClientException("Dropbox file not found: /pancakes.yaml"));
-
-        assertThat(provider.findRecipeYaml("token", "", "pancakes.yaml")).isEmpty();
     }
 
     @Test
