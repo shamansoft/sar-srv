@@ -32,6 +32,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Gatherers;
 
 /**
  * Core business logic for recipe operations.
@@ -49,6 +50,11 @@ public class RecipeService {
 
     /** Same YAML style as {@link RecipeValidationService#toYaml}; used to edit stored files in place. */
     private static final ObjectMapper YAML = new RecipeSerializer().getMapper();
+    /**
+     * Files one list request reads at once. Keep it well below the HTTP pool's connections per host (20 in
+     * {@code RestClientConfig}): a read that waits 2 s for a connection fails, and its recipe drops out of the list.
+     */
+    static final int MAX_PARALLEL_READS = 8;
 
     private final UrlKeyService urlKeyService;
     private final StorageProviderResolver storageProviderResolver;
@@ -363,7 +369,8 @@ public class RecipeService {
         log.info("Found {} YAML files in folder: {}", driveFiles.files().size(), folderId);
 
         List<RecipeDto> recipes = driveFiles.files().stream()
-                .map(file -> parseRecipeFile(provider, storage.accessToken(), file))
+                .gather(Gatherers.mapConcurrent(MAX_PARALLEL_READS,
+                        file -> parseRecipeFile(provider, storage.accessToken(), file)))
                 .filter(Objects::nonNull)
                 .toList();
 
