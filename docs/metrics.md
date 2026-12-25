@@ -63,10 +63,15 @@ may fix. Keep it that way when adding a value.
 Console: **Logging → Log Analytics**, bucket `usage-events` (400 days).
 
 ```sql
--- Cache hit rate and model use per month
+-- Cache hit rate and model use per month. Saves that never looked in the cache (a spent quota, a text recipe) are
+-- not misses, so they stay out of the rate.
 SELECT TIMESTAMP_TRUNC(timestamp, MONTH) AS month,
        COUNT(*) AS saves,
+       COUNTIF(JSON_VALUE(json_payload.cache) NOT IN ('none', 'disabled')) AS cache_lookups,
        COUNTIF(JSON_VALUE(json_payload.cache) IN ('hit_fresh', 'hit_unchanged')) AS cache_hits,
+       ROUND(100 * SAFE_DIVIDE(
+           COUNTIF(JSON_VALUE(json_payload.cache) IN ('hit_fresh', 'hit_unchanged')),
+           COUNTIF(JSON_VALUE(json_payload.cache) NOT IN ('none', 'disabled'))), 1) AS cache_hit_percent,
        SUM(INT64(json_payload.model_calls)) AS model_calls,
        SUM(INT64(json_payload.tokens_in)) AS tokens_in
 FROM `kukbuk-tf.global.usage-events._AllLogs`
