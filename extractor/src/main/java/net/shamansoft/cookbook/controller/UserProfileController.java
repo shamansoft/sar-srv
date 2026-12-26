@@ -5,9 +5,13 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.shamansoft.cookbook.dto.UserProfileResponseDto;
 import net.shamansoft.cookbook.dto.UserProfileUpdateRequest;
+import net.shamansoft.cookbook.dto.UserQuotaResponse;
+import net.shamansoft.cookbook.entitlement.UserQuotaService;
+import net.shamansoft.cookbook.entitlement.UserTier;
 import net.shamansoft.cookbook.repository.firestore.model.UserProfile;
 import net.shamansoft.cookbook.service.StorageService;
 import net.shamansoft.cookbook.service.UserProfileService;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.CrossOrigin;
@@ -30,6 +34,7 @@ public class UserProfileController {
 
     private final StorageService storageService;
     private final UserProfileService userProfileService;
+    private final UserQuotaService userQuotaService;
 
     /**
      * Get current user's profile (basic info from Firebase token plus storage status)
@@ -42,6 +47,18 @@ public class UserProfileController {
         return optionalProfile
                 .map(userProfile -> ResponseEntity.ok(userProfile.toDto()))
                 .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).build());
+    }
+
+    /**
+     * Free saves left today and this month, and purchased credits. Reading it costs nothing.
+     */
+    @GetMapping("/quota")
+    public ResponseEntity<UserQuotaResponse> getUserQuota(
+            @RequestAttribute("userId") String userId,
+            @RequestAttribute(name = "userTier", required = false) UserTier userTier) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(userQuotaService.quota(userId, userTier));
     }
 
     /**
