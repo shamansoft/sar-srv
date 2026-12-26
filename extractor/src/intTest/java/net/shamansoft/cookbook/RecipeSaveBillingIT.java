@@ -310,6 +310,60 @@ class RecipeSaveBillingIT {
         assertThat(reservations()).isZero();
     }
 
+    // ---- GET /v1/user/quota ---------------------------------------------------------------------------
+
+    @Test
+    void theQuotaEndpointFollowsSavesAndNeverCharges() throws Exception {
+        at("2027-08-31T10:00:00Z");
+        assertThat(quota()).containsEntry("tier", "FREE")
+                .containsEntry("day", Map.of("available", 2, "limit", 2, "resetsAt", "2027-09-01T00:00:00Z"))
+                .containsEntry("month", Map.of("available", 10, "limit", 10, "resetsAt", "2027-09-01T00:00:00Z"));
+        assertThat((Map<?, ?>) quota().get("balance")).hasSize(2)
+                .satisfies(b -> assertThat(b.get("credits")).isEqualTo(0))
+                .satisfies(b -> assertThat(b.get("lastPurchasedAt")).isNull());
+        assertThat(window("20270831").get().get().exists()).isFalse();
+        assertThat(account().get().get().exists()).isFalse();
+
+        account().set(Map.of("availableCredits", 5L,
+                "lastPurchasedAt", Timestamp.parseTimestamp("2027-08-20T18:04:00Z"))).get();
+        save("https://example.com/quota-a");
+        save("https://example.com/quota-b");
+        save("https://example.com/quota-c");
+
+        Map<String, Object> after = quota();
+        assertThat((Map<?, ?>) after.get("day")).satisfies(d -> assertThat(d.get("available")).isEqualTo(0));
+        assertThat((Map<?, ?>) after.get("month")).satisfies(m -> assertThat(m.get("available")).isEqualTo(8));
+        assertThat(after).containsEntry("balance",
+                Map.of("credits", 4, "lastPurchasedAt", "2027-08-20T18:04:00Z"));
+        assertThat(quota()).isEqualTo(after);
+
+        at("2027-09-01T00:00:00Z");
+        assertThat(quota()).containsEntry("day",
+                Map.of("available", 2, "limit", 2, "resetsAt", "2027-09-02T00:00:00Z"));
+    }
+
+    @Test
+    void theQuotaEndpointShowsNoWindowsForAnUnlimitedTier() throws Exception {
+        at("2027-08-31T10:00:00Z");
+        firestore.collection("users").document(userId).update("tier", "PRO").get();
+
+        assertThat(quota()).containsKeys("day", "month").containsEntry("tier", "PRO")
+                .satisfies(q -> assertThat(q.get("day")).isNull())
+                .satisfies(q -> assertThat(q.get("month")).isNull());
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> quota() {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth("test-firebase-token");
+        ResponseEntity<Map> response = restTemplate.exchange("http://localhost:" + port + "/v1/user/quota",
+                org.springframework.http.HttpMethod.GET, new HttpEntity<>(headers), Map.class);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getHeaders().getCacheControl()).isEqualTo("no-store");
+        assertThat(response.getHeaders().containsHeader("X-Quota-Outcome")).isFalse();
+        return response.getBody();
+    }
+
     // ---- helpers --------------------------------------------------------------------------------------
 
     private static void at(String instant) {

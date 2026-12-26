@@ -37,6 +37,8 @@ public class FirestoreRecipeSaveBilling {
     private static final String SAVES = "recipe_saves";
     private static final String LEDGER = "ledger";
     private static final String BALANCE = "availableCredits";
+    /** Absent until a purchase writes it. */
+    private static final String LAST_PURCHASED_AT = "lastPurchasedAt";
     private static final String COUNT = "count";
     private static final String DAY_WINDOW = "dayWindow";
     private static final String MONTH_WINDOW = "monthWindow";
@@ -138,6 +140,23 @@ public class FirestoreRecipeSaveBilling {
     private static Authorization authorization(Disposition disposition, Reservation reservation,
                                                RecipeSaveQuota quota, UtcQuotaPeriods periods) {
         return new Authorization(disposition, reservation, quota == null ? null : quota.nextResetAt(periods), quota);
+    }
+
+    /** Reads the account's current windows and credits in one request, without charging or writing anything. */
+    public ApiFuture<AccountUsage> readUsage(String userId, long dailyLimit, long monthlyLimit) {
+        UtcQuotaPeriods periods = UtcQuotaPeriods.at(clock.instant());
+        return com.google.api.core.ApiFutures.transform(
+                firestore.getAll(dayWindow(userId, periods), monthWindow(userId, periods), account(userId)),
+                docs -> {
+                    // getAll returns the documents in the order they were asked for
+                    DocumentSnapshot account = docs.get(2);
+                    Timestamp purchasedAt = account.getTimestamp(LAST_PURCHASED_AT);
+                    return new AccountUsage(
+                            new RecipeSaveQuota(dailyLimit, readCount(docs.get(0), COUNT),
+                                    monthlyLimit, readCount(docs.get(1), COUNT), readCount(account, BALANCE)),
+                            periods, purchasedAt == null ? null : instant(purchasedAt));
+                },
+                com.google.common.util.concurrent.MoreExecutors.directExecutor());
     }
 
     /**
@@ -315,6 +334,9 @@ public class FirestoreRecipeSaveBilling {
      */
     public record Authorization(Disposition disposition, Reservation reservation, Instant nextResetAt,
                                 RecipeSaveQuota quota) { }
+
+    /** @param lastPurchasedAt null when unknown */
+    public record AccountUsage(RecipeSaveQuota quota, UtcQuotaPeriods periods, Instant lastPurchasedAt) { }
 
     public record Reservation(Funding funding, State state, UUID opId, Instant authorizedAt, Instant expiresAt) { }
 
