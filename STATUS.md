@@ -47,7 +47,7 @@ sar-ext browser extension and the sar-kmp client; infrastructure is owned by sar
     on the local branch `update-tier`, never pushed or merged
   - Keep ingredient sections when the page has schema.org JSON-LD (lost today on JSON-LD pages; 5 of 11 sample pages with sections come out right)
   - OpenAPI spec artifact for downstream client SDK generation (sar-kmp/sar-ext)
-  - Deferred entitlement items (idempotency keys, credits expiry, admin webhook, quota-status endpoint, Redis backend) — see entitlement RFC §9
+  - Deferred entitlement items (idempotency keys, credits expiry, admin webhook, Redis backend) — see entitlement RFC §9
 - **Known issues:**
   - Local native-image builds not possible on Apple Silicon (x86-64-v3 required) — native builds run in CI only
   - JWT tier custom-claim staleness window (up to ~1h) is accepted behavior

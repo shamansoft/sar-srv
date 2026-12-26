@@ -28,8 +28,8 @@ public record EntitlementPlanConfig(
     /**
      * @param checkMs     profile load (read)
      * @param incrementMs legacy quota transactions ({@code checkAndIncrement}, {@code deductCredit})
-     * @param billingMs   recipe-save billing transactions (reserve and settle); a timeout refuses the save
-     *                    with 503. Defaults to {@value #DEFAULT_BILLING_MS} ms when not configured.
+     * @param billingMs   recipe-save billing transactions (reserve and settle) and the {@code GET /v1/user/quota}
+     *                    read; a timeout refuses the save or the read with 503. Defaults to {@value #DEFAULT_BILLING_MS} ms when not configured.
      * @param joinWaitMs  how long a request for a page whose reservation is open waits for it to settle
      *                    before answering 503 (default {@value #DEFAULT_JOIN_WAIT_MS} ms)
      * @param joinPollMs  how often that request reads the reservation (default {@value #DEFAULT_JOIN_POLL_MS} ms)

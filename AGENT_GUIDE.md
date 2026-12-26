@@ -287,7 +287,7 @@ operation that annotates a controller method (only `YOUTUBE_EXTRACTION`, on the 
 - `ENTITLEMENT_FREE_YOUTUBE_DAILY` env var (default: 1) — FREE tier YouTube daily limit
 - `entitlement.timeouts.check-ms` (default: 500) — timeout for Firestore profile load (read)
 - `entitlement.timeouts.increment-ms` (default: 1000) — timeout for quota `checkAndIncrement` and `deductCredit` (both are Firestore write transactions)
-- `entitlement.timeouts.billing-ms` (`ENTITLEMENT_BILLING_TIMEOUT_MS`, default: 3000) — timeout for the recipe-save billing transactions (reserve, settle); a reserve timeout refuses the save with 503
+- `entitlement.timeouts.billing-ms` (`ENTITLEMENT_BILLING_TIMEOUT_MS`, default: 3000) — timeout for the recipe-save billing transactions (reserve, settle) and the `GET /v1/user/quota` read; a reserve or read timeout answers 503
 - `entitlement.timeouts.join-wait-ms` (`ENTITLEMENT_BILLING_JOIN_WAIT_MS`, default: 60000) and `join-poll-ms` (default: 1000) — a save for a page whose reservation is open polls it until it settles or expires, then starts over from reserve; still open after the wait → 503, nothing written
 - Startup validation: all `UserTier × Operation` pairs must be present; missing entry fails startup
 - **Timeout asymmetry (aspect path only)**: `checkAndIncrement` timeout → `CIRCUIT_OPEN` (fail-open, request **allowed**); `deductCredit` timeout → `OptionalInt.empty()` (fail-safe, treated as no credits, falls through to `DENIED_QUOTA`). Recipe saves never fail open.
