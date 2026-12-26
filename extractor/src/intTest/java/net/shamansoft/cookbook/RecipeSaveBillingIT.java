@@ -318,14 +318,13 @@ class RecipeSaveBillingIT {
         assertThat(quota()).containsEntry("tier", "FREE")
                 .containsEntry("day", Map.of("available", 2, "limit", 2, "resetsAt", "2027-09-01T00:00:00Z"))
                 .containsEntry("month", Map.of("available", 10, "limit", 10, "resetsAt", "2027-09-01T00:00:00Z"));
-        assertThat((Map<?, ?>) quota().get("credits")).hasSize(3)
-                .satisfies(c -> assertThat(c.get("available")).isEqualTo(0))
-                .satisfies(c -> assertThat(c.get("total")).isNull())
-                .satisfies(c -> assertThat(c.get("purchasedAt")).isNull());
+        assertThat((Map<?, ?>) quota().get("balance")).hasSize(2)
+                .satisfies(b -> assertThat(b.get("credits")).isEqualTo(0))
+                .satisfies(b -> assertThat(b.get("lastPurchasedAt")).isNull());
         assertThat(window("20270831").get().get().exists()).isFalse();
         assertThat(account().get().get().exists()).isFalse();
 
-        account().set(Map.of("availableCredits", 5L, "creditsTotal", 5L,
+        account().set(Map.of("availableCredits", 5L,
                 "lastPurchasedAt", Timestamp.parseTimestamp("2027-08-20T18:04:00Z"))).get();
         save("https://example.com/quota-a");
         save("https://example.com/quota-b");
@@ -334,8 +333,8 @@ class RecipeSaveBillingIT {
         Map<String, Object> after = quota();
         assertThat((Map<?, ?>) after.get("day")).satisfies(d -> assertThat(d.get("available")).isEqualTo(0));
         assertThat((Map<?, ?>) after.get("month")).satisfies(m -> assertThat(m.get("available")).isEqualTo(8));
-        assertThat(after).containsEntry("credits",
-                Map.of("available", 4, "total", 5, "purchasedAt", "2027-08-20T18:04:00Z"));
+        assertThat(after).containsEntry("balance",
+                Map.of("credits", 4, "lastPurchasedAt", "2027-08-20T18:04:00Z"));
         assertThat(quota()).isEqualTo(after);
 
         at("2027-09-01T00:00:00Z");

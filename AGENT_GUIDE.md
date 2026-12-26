@@ -422,9 +422,8 @@ Post-processing automatically populates deterministic fields after successful AI
 - `GET|POST /v1/user/profile` - User profile data management
 - `GET /v1/user/quota` - What the user has left to save with; read-only, never charges (`UserQuotaService`)
   - Returns: `UserQuotaResponse` with `tier`, `day` and `month` (`available`, `limit`, `resetsAt`; null for PRO/ENTERPRISE) and
-    `credits` (`available`, `total`, `purchasedAt`). `day.available` is never more than is left this month
-  - `total` and `purchasedAt` come from `billing_accounts/{uid}.creditsTotal` (the balance right after the last purchase) and
-    `.lastPurchasedAt`; null until a purchase writes them
+    `balance` (`credits`, `lastPurchasedAt`), the purchased credits. `day.available` is never more than is left this month
+  - `lastPurchasedAt` comes from `billing_accounts/{uid}.lastPurchasedAt`; null until a purchase writes it
   - 503 when billing state cannot be read within `billing-ms`
 
 **Email verification**: `FirebaseAuthFilter` rejects tokens without a verified email with HTTP 403 and

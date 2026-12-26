@@ -37,8 +37,7 @@ public class FirestoreRecipeSaveBilling {
     private static final String SAVES = "recipe_saves";
     private static final String LEDGER = "ledger";
     private static final String BALANCE = "availableCredits";
-    /** The balance right after the last purchase and when it was made; absent until a purchase writes them. */
-    private static final String CREDITS_TOTAL = "creditsTotal";
+    /** Absent until a purchase writes it. */
     private static final String LAST_PURCHASED_AT = "lastPurchasedAt";
     private static final String COUNT = "count";
     private static final String DAY_WINDOW = "dayWindow";
@@ -155,8 +154,7 @@ public class FirestoreRecipeSaveBilling {
                     return new AccountUsage(
                             new RecipeSaveQuota(dailyLimit, readCount(docs.get(0), COUNT),
                                     monthlyLimit, readCount(docs.get(1), COUNT), readCount(account, BALANCE)),
-                            periods, account.getLong(CREDITS_TOTAL),
-                            purchasedAt == null ? null : instant(purchasedAt));
+                            periods, purchasedAt == null ? null : instant(purchasedAt));
                 },
                 com.google.common.util.concurrent.MoreExecutors.directExecutor());
     }
@@ -337,12 +335,8 @@ public class FirestoreRecipeSaveBilling {
     public record Authorization(Disposition disposition, Reservation reservation, Instant nextResetAt,
                                 RecipeSaveQuota quota) { }
 
-    /**
-     * @param creditsTotal    the balance right after the last purchase, null when unknown
-     * @param lastPurchasedAt null when unknown
-     */
-    public record AccountUsage(RecipeSaveQuota quota, UtcQuotaPeriods periods, Long creditsTotal,
-                               Instant lastPurchasedAt) { }
+    /** @param lastPurchasedAt null when unknown */
+    public record AccountUsage(RecipeSaveQuota quota, UtcQuotaPeriods periods, Instant lastPurchasedAt) { }
 
     public record Reservation(Funding funding, State state, UUID opId, Instant authorizedAt, Instant expiresAt) { }
 

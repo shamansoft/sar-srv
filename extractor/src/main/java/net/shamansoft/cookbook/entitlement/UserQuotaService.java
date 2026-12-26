@@ -31,17 +31,16 @@ public class UserQuotaService {
         AccountUsage usage = read(userId, free ? planConfig.dailyLimit(tier, OPERATION) : 0,
                 free ? planConfig.monthlyLimit(tier, OPERATION) : 0);
         RecipeSaveQuota quota = usage.quota();
-        var credits = new UserQuotaResponse.Credits(
-                quota.purchasedBalance(), usage.creditsTotal(), usage.lastPurchasedAt());
+        var balance = new UserQuotaResponse.Balance(quota.purchasedBalance(), usage.lastPurchasedAt());
         if (!free) {
-            return new UserQuotaResponse(tier, null, null, credits);
+            return new UserQuotaResponse(tier, null, null, balance);
         }
         return new UserQuotaResponse(tier,
                 new UserQuotaResponse.Window(
                         quota.usableFreeToday(), quota.dailyLimit(), usage.periods().dayResetsAt()),
                 new UserQuotaResponse.Window(
                         quota.remainingFreeThisMonth(), quota.monthlyLimit(), usage.periods().monthResetsAt()),
-                credits);
+                balance);
     }
 
     private AccountUsage read(String userId, long dailyLimit, long monthlyLimit) {

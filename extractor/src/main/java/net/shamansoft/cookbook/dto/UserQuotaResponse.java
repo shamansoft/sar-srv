@@ -10,10 +10,10 @@ import java.time.Instant;
  *
  * @param day     free saves today; null for unlimited tiers
  * @param month   free saves this month; null for unlimited tiers
- * @param credits purchased credits, used when free quota runs out
+ * @param balance purchased credits, kept apart from the free quota and used when it runs out
  */
 @JsonInclude(JsonInclude.Include.ALWAYS)
-public record UserQuotaResponse(UserTier tier, Window day, Window month, Credits credits) {
+public record UserQuotaResponse(UserTier tier, Window day, Window month, Balance balance) {
 
     /** One free quota window. For the day, {@code available} is never more than what is left this month. */
     @JsonInclude(JsonInclude.Include.ALWAYS)
@@ -21,10 +21,10 @@ public record UserQuotaResponse(UserTier tier, Window day, Window month, Credits
     }
 
     /**
-     * @param total       the balance right after the last purchase; null when unknown
-     * @param purchasedAt when the last purchase was made; null when unknown
+     * @param credits         purchased credits left; they do not expire
+     * @param lastPurchasedAt null when nothing was bought or the date is unknown
      */
     @JsonInclude(JsonInclude.Include.ALWAYS)
-    public record Credits(long available, Long total, Instant purchasedAt) {
+    public record Balance(long credits, Instant lastPurchasedAt) {
     }
 }

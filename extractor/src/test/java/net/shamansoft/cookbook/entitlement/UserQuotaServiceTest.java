@@ -43,37 +43,37 @@ class UserQuotaServiceTest {
         when(entitlementService.resolveTier(anyString(), any())).thenReturn(UserTier.FREE);
     }
 
-    private void usage(RecipeSaveQuota quota, Long total, Instant purchasedAt) {
+    private void usage(RecipeSaveQuota quota, Instant purchasedAt) {
         when(billing.readUsage(anyString(), anyLong(), anyLong())).thenReturn(
-                ApiFutures.immediateFuture(new AccountUsage(quota, PERIODS, total, purchasedAt)));
+                ApiFutures.immediateFuture(new AccountUsage(quota, PERIODS, purchasedAt)));
     }
 
     @Test
-    void showsWhatIsLeftOfEachFreeWindowAndTheCredits() {
-        usage(new RecipeSaveQuota(2, 1, 10, 4, 3), 5L, BOUGHT);
+    void showsWhatIsLeftOfEachFreeWindowAndTheBalance() {
+        usage(new RecipeSaveQuota(2, 1, 10, 4, 3), BOUGHT);
 
         assertThat(service.quota(USER, null)).isEqualTo(new UserQuotaResponse(UserTier.FREE,
                 new UserQuotaResponse.Window(1, 2, NEW_YEAR),
                 new UserQuotaResponse.Window(6, 10, NEW_YEAR),
-                new UserQuotaResponse.Credits(3, 5L, BOUGHT)));
+                new UserQuotaResponse.Balance(3, BOUGHT)));
     }
 
     @Test
     void todayNeverShowsMoreThanIsLeftThisMonth() {
-        usage(new RecipeSaveQuota(2, 0, 10, 9, 0), null, null);
+        usage(new RecipeSaveQuota(2, 0, 10, 9, 0), null);
         assertThat(service.quota(USER, null).day().available()).isEqualTo(1);
 
-        usage(new RecipeSaveQuota(2, 0, 10, 10, 0), null, null);
+        usage(new RecipeSaveQuota(2, 0, 10, 10, 0), null);
         assertThat(service.quota(USER, null).day().available()).isZero();
     }
 
     @Test
-    void unlimitedTiersHaveNoWindowsButKeepTheirCredits() {
+    void unlimitedTiersHaveNoWindowsButKeepTheirBalance() {
         when(entitlementService.resolveTier(USER, UserTier.PRO)).thenReturn(UserTier.PRO);
-        usage(new RecipeSaveQuota(0, 0, 0, 0, 3), 5L, BOUGHT);
+        usage(new RecipeSaveQuota(0, 0, 0, 0, 3), BOUGHT);
 
         assertThat(service.quota(USER, UserTier.PRO)).isEqualTo(new UserQuotaResponse(UserTier.PRO, null, null,
-                new UserQuotaResponse.Credits(3, 5L, BOUGHT)));
+                new UserQuotaResponse.Balance(3, BOUGHT)));
     }
 
     @Test

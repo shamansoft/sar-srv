@@ -439,12 +439,12 @@ paths:
         - user
       summary: Get remaining recipe saves
       description: |
-        Free saves left today and this month, and purchased credits. Read-only: it never charges.
+        Free saves left today and this month, and the balance of purchased credits. Read-only: it never charges.
         Free quota is used first, then credits.
       operationId: getUserQuota
       responses:
         '200':
-          description: Current quota and credits
+          description: Current quota and balance
           content:
             application/json:
               schema:
@@ -858,7 +858,7 @@ components:
 
     UserQuotaResponse:
       type: object
-      required: [ tier, day, month, credits ]
+      required: [ tier, day, month, balance ]
       properties:
         tier:
           type: string
@@ -873,20 +873,16 @@ components:
           nullable: true
           allOf:
             - $ref: '#/components/schemas/QuotaWindow'
-        credits:
+        balance:
+          description: Purchased credits, kept apart from the free quota.
           type: object
-          required: [ available, total, purchasedAt ]
+          required: [ credits, lastPurchasedAt ]
           properties:
-            available:
+            credits:
               type: integer
               description: Purchased credits left
               example: 3
-            total:
-              type: integer
-              nullable: true
-              description: The balance right after the last purchase; null when unknown
-              example: 5
-            purchasedAt:
+            lastPurchasedAt:
               type: string
               format: date-time
               nullable: true
