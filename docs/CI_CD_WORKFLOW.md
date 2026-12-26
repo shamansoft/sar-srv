@@ -368,9 +368,9 @@ refactor: simplify extraction logic
 
 ### Version Management
 
-- **Never** manually edit version in `build.gradle.kts` after merge
+- CI/CD raises the patch version after each deploy; never edit the version directly on `main`
+- Raise the minor version by hand, in the feature's own PR: see "Version bumps" in [AGENTS.md](../AGENTS.md)
 - Always use -SNAPSHOT for development
-- Let CI/CD handle version bumps
 
 ## Migration from Old Workflow
 
