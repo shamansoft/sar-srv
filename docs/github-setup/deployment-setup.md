@@ -18,59 +18,11 @@ The workflow triggers on:
 
 ## Prerequisites
 
-### 1. Google Cloud Service Account
+### 1. Google Cloud access
 
-Create a service account with the necessary permissions:
-
-```bash
-# Set your project ID
-export PROJECT_ID="kukbuk-tf"
-
-# Create service account
-gcloud iam service-accounts create github-actions-deploy \
-    --display-name="GitHub Actions Deployment" \
-    --project=$PROJECT_ID
-
-# Grant necessary roles
-gcloud projects add-iam-policy-binding $PROJECT_ID \
-    --member="serviceAccount:github-actions-deploy@${PROJECT_ID}.iam.gserviceaccount.com" \
-    --role="roles/run.admin"
-
-gcloud projects add-iam-policy-binding $PROJECT_ID \
-    --member="serviceAccount:github-actions-deploy@${PROJECT_ID}.iam.gserviceaccount.com" \
-    --role="roles/storage.admin"
-
-gcloud projects add-iam-policy-binding $PROJECT_ID \
-    --member="serviceAccount:github-actions-deploy@${PROJECT_ID}.iam.gserviceaccount.com" \
-    --role="roles/iam.serviceAccountUser"
-
-gcloud projects add-iam-policy-binding $PROJECT_ID \
-    --member="serviceAccount:github-actions-deploy@${PROJECT_ID}.iam.gserviceaccount.com" \
-    --role="roles/secretmanager.admin"
-
-gcloud projects add-iam-policy-binding $PROJECT_ID \
-    --member="serviceAccount:github-actions-deploy@${PROJECT_ID}.iam.gserviceaccount.com" \
-    --role="roles/cloudfunctions.admin"
-
-gcloud projects add-iam-policy-binding $PROJECT_ID \
-    --member="serviceAccount:github-actions-deploy@${PROJECT_ID}.iam.gserviceaccount.com" \
-    --role="roles/datastore.owner"
-
-gcloud projects add-iam-policy-binding $PROJECT_ID \
-    --member="serviceAccount:github-actions-deploy@${PROJECT_ID}.iam.gserviceaccount.com" \
-    --role="roles/firebaserules.admin"
-
-gcloud projects add-iam-policy-binding $PROJECT_ID \
-    --member="serviceAccount:github-actions-deploy@${PROJECT_ID}.iam.gserviceaccount.com" \
-    --role="roles/cloudkms.admin"
-
-# Create and download key
-gcloud iam service-accounts keys create github-actions-key.json \
-    --iam-account=github-actions-deploy@${PROJECT_ID}.iam.gserviceaccount.com
-
-# Display key (copy this for GitHub secret)
-cat github-actions-key.json
-```
+There is no service account key. The push job logs in with GitHub's OIDC token as `github-actions-deploy`, which Google
+Cloud accepts only from this repository's `main` branch and which can only push images. Both are set up in sar-infra
+[`ci-access/`](https://github.com/shamansoft/sar-infra/tree/main/ci-access).
 
 ### 2. GitHub Repository Secrets
 
@@ -80,10 +32,9 @@ Add the following secrets to your GitHub repository:
 
 #### Required Secrets:
 
-1. **`GCP_SA_KEY`** (Required)
-   - The entire JSON content of the service account key file
-   - Used for authentication with Google Cloud
-   - Copy the entire content of `github-actions-key.json`
+1. **`CROSS_REPO_PAT`** (Required)
+   - GitHub token with Contents: write on `shamansoft/sar-infra` and nothing else
+   - Goes into the `production` environment, not the repository secrets; so does `APP_PRIVATE_KEY`, the release app's key
 
 2. **`CODECOV_TOKEN`** (Optional)
    - For code coverage reporting in PR validation
@@ -93,15 +44,14 @@ Add the following secrets to your GitHub repository:
 
 ```bash
 # Method 1: Via GitHub CLI
-gh secret set GCP_SA_KEY < github-actions-key.json
+gh secret set CROSS_REPO_PAT --env production
 
 # Method 2: Via GitHub UI
-# 1. Copy the JSON content: cat github-actions-key.json | pbcopy
-# 2. Go to: https://github.com/YOUR_ORG/YOUR_REPO/settings/secrets/actions
-# 3. Click "New repository secret"
-# 4. Name: GCP_SA_KEY
-# 5. Value: Paste the JSON content
-# 6. Click "Add secret"
+# 1. Go to: https://github.com/YOUR_ORG/YOUR_REPO/settings/environments and open "production"
+# 2. Click "Add environment secret"
+# 3. Name: CROSS_REPO_PAT
+# 4. Value: Paste the token
+# 5. Click "Add secret"
 ```
 
 ### 3. Google Cloud Secrets (Secret Manager)
@@ -197,7 +147,7 @@ You can manually trigger the deployment:
 Error: google: could not find default credentials
 ```
 
-**Solution**: Verify `GCP_SA_KEY` secret is correctly set with valid JSON.
+**Solution**: Check that the run is on `main` (Google Cloud refuses other branches) and that sar-infra `ci-access/` is applied.
 
 ### Build Timeout
 
@@ -344,7 +294,7 @@ Example Slack notification step:
 ## Next Steps
 
 1. ✅ Set up GCP service account
-2. ✅ Add `GCP_SA_KEY` secret to GitHub
+2. ✅ Add `CROSS_REPO_PAT` secret to GitHub
 3. ✅ Verify GCP secrets exist in Secret Manager
 4. ✅ Test workflow with manual trigger
 5. ✅ Merge a PR to test automated deployment

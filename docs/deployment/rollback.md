@@ -80,13 +80,13 @@ gcloud run revisions list \
 
 # Output example:
 # REVISION              ACTIVE  SERVICE   DEPLOYED
-# cookbook-v0-6-5       yes     cookbook  2025-11-14 10:30:00
-# cookbook-v0-6-4       no      cookbook  2025-11-13 15:20:00
-# cookbook-v0-6-3       no      cookbook  2025-11-12 09:15:00
+# cookbook-v-0-6-5       yes     cookbook  2025-11-14 10:30:00
+# cookbook-v-0-6-4       no      cookbook  2025-11-13 15:20:00
+# cookbook-v-0-6-3       no      cookbook  2025-11-12 09:15:00
 
 # 2. Roll back to specific revision
 gcloud run services update-traffic cookbook \
-  --to-revisions=cookbook-v0-6-4=100 \
+  --to-revisions=cookbook-v-0-6-4=100 \
   --region=us-west1 \
   --project=kukbuk-tf
 
@@ -106,7 +106,7 @@ gcloud run services describe cookbook \
 ### Disadvantages
 - ⚠️ Manual operation (not automated)
 - ⚠️ Doesn't update git (main branch still has bad code)
-- ⚠️ Next deployment will redeploy the bad version
+- ⚠️ Traffic stays on the old revision: later deployments get no traffic until you send it back to the latest one
 - ⚠️ Need to follow up with git revert
 
 ### After Emergency Rollback
@@ -117,6 +117,9 @@ gcloud run services describe cookbook \
 # After emergency rollback, immediately revert in git
 git revert <bad-commit-hash>
 git push origin main
+
+# When the fixed version is deployed, send traffic to it. sar-infra does not manage traffic
+gcloud run services update-traffic cookbook --to-latest --region=us-west1 --project=kukbuk-tf
 ```
 
 ## Method 3: Redeploy Previous Version via sar-infra
@@ -138,8 +141,10 @@ gcloud container images list-tags gcr.io/kukbuk-tf/cookbook
 # 2. Ensure the desired image exists
 gcloud container images describe gcr.io/kukbuk-tf/cookbook:0.6.4
 
-# 3. Deploy specific version via sar-infra
-gh workflow run deploy.yml -R shamansoft/sar-infra -f image_tag=0.6.4
+# 3. Deploy that image under an unused tag. The tag only names the revision. Do not reuse 0.6.4: Cloud Run
+#    does not accept a changed revision under an existing name, and the settings have changed since
+DIGEST=$(gcloud container images describe gcr.io/kukbuk-tf/cookbook:0.6.4 --format='value(image_summary.digest)')
+gh workflow run deploy.yml -R shamansoft/sar-infra -f image_tag=0.6.4-rollback1 -f image_digest="$DIGEST"
 
 # 4. Verify deployment
 gcloud run services describe cookbook \
@@ -186,7 +191,7 @@ For less risky rollbacks, you can gradually shift traffic between versions.
 ```bash
 # Send 90% traffic to old version, 10% to new version
 gcloud run services update-traffic cookbook \
-  --to-revisions=cookbook-v0-6-4=90,cookbook-v0-6-5=10 \
+  --to-revisions=cookbook-v-0-6-4=90,cookbook-v-0-6-5=10 \
   --region=us-west1 \
   --project=kukbuk-tf
 
@@ -194,7 +199,7 @@ gcloud run services update-traffic cookbook \
 
 # If issues resolved, gradually increase old version traffic
 gcloud run services update-traffic cookbook \
-  --to-revisions=cookbook-v0-6-4=100 \
+  --to-revisions=cookbook-v-0-6-4=100 \
   --region=us-west1 \
   --project=kukbuk-tf
 ```
@@ -337,13 +342,14 @@ Use this checklist when performing a rollback:
 gcloud container images list-tags gcr.io/kukbuk-tf/cookbook
 
 # If exists, trigger via sar-infra
-gh workflow run deploy.yml -R shamansoft/sar-infra -f image_tag=0.6.3
+DIGEST=$(gcloud container images describe gcr.io/kukbuk-tf/cookbook:0.6.3 --format='value(image_summary.digest)')
+gh workflow run deploy.yml -R shamansoft/sar-infra -f image_tag=0.6.3-rollback1 -f image_digest="$DIGEST"
 
 # If not, rebuild from git tag
 git checkout v0.6.3
 cd extractor/scripts && ./build.sh 0.6.3 --native
 ./push.sh 0.6.3
-gh workflow run deploy.yml -R shamansoft/sar-infra -f image_tag=0.6.3
+# then deploy it by digest, as above
 ```
 
 ### Issue: Health checks fail after rollback

@@ -126,7 +126,7 @@ All deployments are automated via GitHub Actions:
 - Creates GitHub Release with deployment details
 - Target: `gcr.io/kukbuk-tf/cookbook` in `us-west1` region
 - **Deployment completion**: Phase 3 only fires a dispatch event. Monitor `shamansoft/sar-infra` Actions for actual deploy status (Terraform apply + health check).
-- **Required secret**: `CROSS_REPO_PAT` — GitHub PAT with `repo` scope on `shamansoft/sar-infra`, stored in `shamansoft/kukbuk-srv` repository secrets. Without it, Phase 3 fails.
+- **Required secret**: `CROSS_REPO_PAT` — GitHub token with Contents: write on `shamansoft/sar-infra`, stored in the `production` environment of `shamansoft/sar-srv`. Without it, Phase 3 fails.
 
 **Total deployment time**: ~12-15 min sar-srv pipeline + sar-infra deploy running in parallel
 

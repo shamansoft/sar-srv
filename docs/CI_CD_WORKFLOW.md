@@ -260,7 +260,7 @@ gcloud run revisions list \
 
 # Roll back to specific revision
 gcloud run services update-traffic cookbook \
-  --to-revisions=cookbook-v0-5-4=100 \
+  --to-revisions=cookbook-v-0-5-4=100 \
   --region=us-west1 \
   --project=kukbuk-tf
 ```
@@ -269,10 +269,14 @@ gcloud run services update-traffic cookbook \
 
 ### Required Secrets
 
-Configure in GitHub Settings → Secrets:
+Configure in GitHub Settings → Environments → `production`, which serves `main` only. Not as repository secrets: a workflow on
+any branch can read those.
 
-- `GCP_SA_KEY`: Service account key JSON (base64 encoded)
-- `CROSS_REPO_PAT`: GitHub PAT with `repo` scope on `shamansoft/sar-infra`. Required for Phase 3 (`trigger-deploy` job). Without it, the deploy dispatch is skipped and no infrastructure deployment occurs.
+- Google Cloud needs no secret: the push job logs in with GitHub's OIDC token as `github-actions-deploy`. Google Cloud
+  accepts `main` only, so a manual run on another branch builds the image but does not push it. Set up in sar-infra
+  `ci-access/`.
+- `APP_PRIVATE_KEY`: private key of the release app (`APP_ID`), which commits the version bump and creates the release
+- `CROSS_REPO_PAT`: GitHub token with Contents: write on `shamansoft/sar-infra` and nothing else. Required for Phase 3 (`trigger-deploy` job). Without it, the deploy dispatch is skipped and no infrastructure deployment occurs.
 - `GITHUB_TOKEN`: Automatically provided by GitHub
 
 ### Optional Secrets
@@ -330,7 +334,7 @@ Native builds can take 15+ minutes. If timeout:
    ```
 4. Re-trigger infrastructure deploy manually:
    ```bash
-   gh workflow run deploy.yml -R shamansoft/sar-infra -f image_tag=<version>
+   gh workflow run deploy.yml -R shamansoft/sar-infra -f image_tag=<version> -f image_digest=<sha256:...>
    ```
 
 ### Health Check Fails

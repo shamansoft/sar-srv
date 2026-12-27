@@ -203,7 +203,7 @@ The `sar-infra` deploy workflow then runs `tofu init`, `tofu plan`, `tofu apply`
 
 To re-trigger manually:
 ```bash
-gh workflow run deploy.yml -R shamansoft/sar-infra -f image_tag=<version>
+gh workflow run deploy.yml -R shamansoft/sar-infra -f image_tag=<version> -f image_digest=<sha256:...>
 ```
 
 ### Phase 4: Finalize (1 minute)
