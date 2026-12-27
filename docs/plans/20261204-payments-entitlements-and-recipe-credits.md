@@ -8,10 +8,12 @@
   - [x] Add the page reservation store with free daily and monthly windows and a purchased balance (not wired to saves yet).
   - [x] Inventory production tiers and balances: SAR is in closed alpha, and only a few test accounts have a tier or credits (confirmed December 8, 2026). No migration or opening ledger entries are needed.
   - [ ] Reset the test accounts' `tier` and `credits` and retire `deductCredit` at cutover.
-  - [ ] Add explicit client-deny rules for `billing_accounts` in sar-infra (already denied by default).
+  - [ ] Add explicit client-deny rules for `billing_accounts` and `billing_payments` in sar-infra (already denied by default).
 - [x] Expose the billing summary to clients: `GET /v1/user/quota`.
 - [ ] Build test-mode purchase processing and ledger reconciliation.
-  - [ ] A purchase writes `lastPurchasedAt` to `billing_accounts/{uid}`; the summary returns null for it until then.
+  - [x] Purchase records, the `PaymentProvider` interface and one transaction that adds the credits, the ledger entry and `lastPurchasedAt` (`feat/credit-purchases`; no provider or endpoint yet).
+  - [ ] A fake provider and the purchase endpoints.
+  - [ ] Ledger reconciliation.
 - [ ] Prove page-level credit saves across Google Drive and Dropbox.
   - [ ] Test read-after-write consistency of page lookups: a Drive `appProperties` query by source, and a Dropbox `list_folder` listing matched on the page-key suffix in the file name.
   - [x] Re-key the reservation store by user and page instead of a client save ID, and delete reservations once settled.
@@ -155,3 +157,12 @@ Decisions made on December 15–16, 2026 while wiring billing into the save path
 - A URL that `java.net.URI` cannot parse still answers 500, the status it had before this branch (generic handler). It now fails while deriving the page key, before any billing call; the old aspect had charged quota first.
 - The three-month rule compares with the previous file's `extracted_at`. Refreshing the extraction before settling an old page waits for cache fingerprinting.
 - A matched file counts as a previous save only if its storage modification time (Drive `modifiedTime`, Dropbox `server_modified`) is more than 5 seconds before the reservation's `authorizedAt` (lead's ruling; the margin covers Dropbox's whole-second `server_modified` and clock skew). A file modified later was written under this reservation, for example an ambiguous write that landed before a takeover, so the page is charged. `extracted_at` is not used for this, because a cache hit carries an older extraction time.
+
+Decisions made on December 26, 2026 for the purchase core (`feat/credit-purchases`):
+
+- Each purchase has a server-made ID and stores the pack's size when it starts, so changing a pack later does not change a purchase in progress.
+- The payment, not the purchase, is what can be used once. Its record is keyed by a hash of the provider and the provider's transaction ID and is shared by all accounts, so a token sent for a second purchase or by a second user is refused.
+- `PAID` is final and wins over `DECLINED` and `CANCELED`, because a late payment means the user's money was taken. Refunds will be separate records.
+- A purchase's ledger entry is keyed by the purchase ID and holds `type` (`PURCHASE`), `funding`, `amount` (the number of credits) and `settledAt`.
+- The provider is called outside the transaction, and a repeated confirmation is safe. If the provider fails to start a checkout, the purchase stays pending and is never paid.
+- Left for the real provider: refunds that arrive before their purchase, a second payment for one purchase, and acknowledging Google Play purchases after the credits are added.
