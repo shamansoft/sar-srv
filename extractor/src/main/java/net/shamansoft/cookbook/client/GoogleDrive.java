@@ -1,6 +1,7 @@
 package net.shamansoft.cookbook.client;
 
 import lombok.extern.slf4j.Slf4j;
+import net.shamansoft.cookbook.exception.StorageNotConnectedException;
 import net.shamansoft.cookbook.service.PageKey;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.ParameterizedTypeReference;
@@ -95,7 +96,7 @@ public class GoogleDrive {
             return new Item(created.get("id").toString(), name);
         } catch (Exception e) {
             log.error("Failed to create folder '{}': {}", name, e.getMessage(), e);
-            if (e instanceof ClientException) {
+            if (e instanceof ClientException || e instanceof StorageNotConnectedException) {
                 throw e;
             }
             throw new ClientException("Failed to create folder", e);
@@ -139,7 +140,7 @@ public class GoogleDrive {
             }
         } catch (Exception e) {
             log.error("Failed to update file: {}", file.id(), e);
-            if (e instanceof ClientException) {
+            if (e instanceof ClientException || e instanceof StorageNotConnectedException) {
                 throw e;
             }
             throw new ClientException("Failed to update file", e);
@@ -170,7 +171,7 @@ public class GoogleDrive {
             }
         } catch (Exception e) {
             log.error("Failed to update file content: {}", fileId, e);
-            if (e instanceof ClientException) {
+            if (e instanceof ClientException || e instanceof StorageNotConnectedException) {
                 throw e;
             }
             throw new ClientException("Failed to update file", e);
@@ -201,7 +202,7 @@ public class GoogleDrive {
             return file;
         } catch (Exception e) {
             log.error("Failed to create file", e);
-            if (e instanceof ClientException) {
+            if (e instanceof ClientException || e instanceof StorageNotConnectedException) {
                 throw e;
             }
             throw new ClientException("Failed to create file", e);

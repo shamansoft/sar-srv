@@ -1,6 +1,7 @@
 package net.shamansoft.cookbook.config;
 
 import lombok.extern.slf4j.Slf4j;
+import net.shamansoft.cookbook.exception.StorageNotConnectedException;
 import org.apache.hc.client5.http.config.ConnectionConfig;
 import org.apache.hc.client5.http.config.RequestConfig;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
@@ -12,9 +13,17 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpRequest;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.client.ClientHttpRequestFactory;
+import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.http.client.HttpComponentsClientHttpRequestFactory;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 
 @Configuration
 @Slf4j
@@ -92,6 +101,7 @@ public class RestClientConfig {
         return RestClient.builder()
                 .requestFactory(requestFactory)
                 .baseUrl(baseUrl)
+                .defaultStatusHandler(RestClientConfig::isUnauthorized, RestClientConfig::driveTokenRejected)
                 .build();
     }
 
@@ -102,7 +112,19 @@ public class RestClientConfig {
         return RestClient.builder()
                 .requestFactory(requestFactory)
                 .baseUrl(uploadUrl)
+                .defaultStatusHandler(RestClientConfig::isUnauthorized, RestClientConfig::driveTokenRejected)
                 .build();
+    }
+
+    private static boolean isUnauthorized(HttpStatusCode status) {
+        return status.value() == HttpStatus.UNAUTHORIZED.value();
+    }
+
+    /** Without this, a user who removed the app's access gets a server error instead of "reconnect storage". */
+    private static void driveTokenRejected(HttpRequest request, ClientHttpResponse response) throws IOException {
+        throw StorageNotConnectedException.tokenRejected(HttpClientErrorException.create(
+                response.getStatusCode(), response.getStatusText(), response.getHeaders(),
+                response.getBody().readAllBytes(), StandardCharsets.UTF_8));
     }
 
     @Bean

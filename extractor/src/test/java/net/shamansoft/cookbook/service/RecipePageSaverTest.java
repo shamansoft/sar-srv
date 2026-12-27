@@ -4,6 +4,7 @@ import net.shamansoft.cookbook.dto.RecipeItemResult;
 import net.shamansoft.cookbook.dto.StorageInfo;
 import net.shamansoft.cookbook.dto.StorageType;
 import net.shamansoft.cookbook.entitlement.PageSaveBilling;
+import net.shamansoft.cookbook.exception.StorageNotConnectedException;
 import net.shamansoft.recipe.model.Ingredient;
 import net.shamansoft.recipe.model.Instruction;
 import net.shamansoft.recipe.model.Recipe;
@@ -342,6 +343,17 @@ class RecipePageSaverTest {
                         HttpClientErrorException.create(HttpStatus.FORBIDDEN, "Forbidden", null, null, null)));
 
         assertThatThrownBy(() -> saveAll(pie())).hasMessage("wrapped");
+        verify(save).release();
+        verify(save, never()).spend();
+    }
+
+    @Test
+    void aRejectedTokenOnTheFirstWriteReleases() {
+        when(provider.uploadRecipeYaml(anyString(), anyString(), anyString(), anyString(), any(), any()))
+                .thenThrow(StorageNotConnectedException.tokenRejected(
+                        HttpClientErrorException.create(HttpStatus.UNAUTHORIZED, "Unauthorized", null, null, null)));
+
+        assertThatThrownBy(() -> saveAll(pie())).isInstanceOf(StorageNotConnectedException.class);
         verify(save).release();
         verify(save, never()).spend();
     }
