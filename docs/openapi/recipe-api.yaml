@@ -36,6 +36,8 @@ security:
 tags:
   - name: recipes
     description: Recipe extraction, storage, and retrieval operations
+  - name: user
+    description: The signed-in user's account
 
 paths:
   /v1/recipes:
@@ -426,6 +428,35 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '500':
           description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/user/quota:
+    get:
+      tags:
+        - user
+      summary: Get remaining recipe saves
+      description: |
+        Free saves left today and this month, and the balance of purchased credits. Read-only: it never charges.
+        Free quota is used first, then credits.
+      operationId: getUserQuota
+      responses:
+        '200':
+          description: Current quota and balance
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserQuotaResponse'
+        '401':
+          description: Unauthorized - Missing or invalid Firebase token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Service Unavailable - Billing state cannot be read, retry later
           content:
             application/json:
               schema:
@@ -824,6 +855,54 @@ components:
           type: string
           description: Additional nutritional notes
           example: "Values are approximate"
+
+    UserQuotaResponse:
+      type: object
+      required: [ tier, day, month, balance ]
+      properties:
+        tier:
+          type: string
+          enum: [ FREE, PRO, ENTERPRISE ]
+        day:
+          description: Free saves today. `available` is never more than is left this month. Null for unlimited tiers.
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/QuotaWindow'
+        month:
+          description: Free saves this month. Null for unlimited tiers.
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/QuotaWindow'
+        balance:
+          description: Purchased credits, kept apart from the free quota.
+          type: object
+          required: [ credits, lastPurchasedAt ]
+          properties:
+            credits:
+              type: integer
+              description: Purchased credits left
+              example: 3
+            lastPurchasedAt:
+              type: string
+              format: date-time
+              nullable: true
+              description: When the last purchase was made; null when unknown
+              example: "2026-12-20T18:04:00Z"
+
+    QuotaWindow:
+      type: object
+      required: [ available, limit, resetsAt ]
+      properties:
+        available:
+          type: integer
+          example: 1
+        limit:
+          type: integer
+          example: 2
+        resetsAt:
+          type: string
+          format: date-time
+          example: "2026-12-27T00:00:00Z"
 
     ErrorResponse:
       type: object

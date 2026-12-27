@@ -9,7 +9,9 @@
   - [x] Inventory production tiers and balances: SAR is in closed alpha, and only a few test accounts have a tier or credits (confirmed December 8, 2026). No migration or opening ledger entries are needed.
   - [ ] Reset the test accounts' `tier` and `credits` and retire `deductCredit` at cutover.
   - [ ] Add explicit client-deny rules for `billing_accounts` in sar-infra (already denied by default).
+- [x] Expose the billing summary to clients: `GET /v1/user/quota`.
 - [ ] Build test-mode purchase processing and ledger reconciliation.
+  - [ ] A purchase writes `lastPurchasedAt` to `billing_accounts/{uid}`; the summary returns null for it until then.
 - [ ] Prove page-level credit saves across Google Drive and Dropbox.
   - [ ] Test read-after-write consistency of page lookups: a Drive `appProperties` query by source, and a Dropbox `list_folder` listing matched on the page-key suffix in the file name.
   - [x] Re-key the reservation store by user and page instead of a client save ID, and delete reservations once settled.

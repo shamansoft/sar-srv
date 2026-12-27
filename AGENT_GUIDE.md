@@ -287,7 +287,7 @@ operation that annotates a controller method (only `YOUTUBE_EXTRACTION`, on the 
 - `ENTITLEMENT_FREE_YOUTUBE_DAILY` env var (default: 1) — FREE tier YouTube daily limit
 - `entitlement.timeouts.check-ms` (default: 500) — timeout for Firestore profile load (read)
 - `entitlement.timeouts.increment-ms` (default: 1000) — timeout for quota `checkAndIncrement` and `deductCredit` (both are Firestore write transactions)
-- `entitlement.timeouts.billing-ms` (`ENTITLEMENT_BILLING_TIMEOUT_MS`, default: 3000) — timeout for the recipe-save billing transactions (reserve, settle); a reserve timeout refuses the save with 503
+- `entitlement.timeouts.billing-ms` (`ENTITLEMENT_BILLING_TIMEOUT_MS`, default: 3000) — timeout for the recipe-save billing transactions (reserve, settle) and the `GET /v1/user/quota` read; a reserve or read timeout answers 503
 - `entitlement.timeouts.join-wait-ms` (`ENTITLEMENT_BILLING_JOIN_WAIT_MS`, default: 60000) and `join-poll-ms` (default: 1000) — a save for a page whose reservation is open polls it until it settles or expires, then starts over from reserve; still open after the wait → 503, nothing written
 - Startup validation: all `UserTier × Operation` pairs must be present; missing entry fails startup
 - **Timeout asymmetry (aspect path only)**: `checkAndIncrement` timeout → `CIRCUIT_OPEN` (fail-open, request **allowed**); `deductCredit` timeout → `OptionalInt.empty()` (fail-safe, treated as no credits, falls through to `DENIED_QUOTA`). Recipe saves never fail open.
@@ -418,8 +418,13 @@ Post-processing automatically populates deterministic fields after successful AI
 **Storage Endpoints** (`/storage/*`):
 - Google Drive integration and OAuth management
 
-**User Profile Endpoints** (`/v1/profiles`):
-- User profile data management
+**User Endpoints** (`/v1/user`):
+- `GET|POST /v1/user/profile` - User profile data management
+- `GET /v1/user/quota` - What the user has left to save with; read-only, never charges (`UserQuotaService`)
+  - Returns: `UserQuotaResponse` with `tier`, `day` and `month` (`available`, `limit`, `resetsAt`; null for PRO/ENTERPRISE) and
+    `balance` (`credits`, `lastPurchasedAt`), the purchased credits. `day.available` is never more than is left this month
+  - `lastPurchasedAt` comes from `billing_accounts/{uid}.lastPurchasedAt`; null until a purchase writes it
+  - 503 when billing state cannot be read within `billing-ms`
 
 **Email verification**: `FirebaseAuthFilter` rejects tokens without a verified email with HTTP 403 and
 `{"error": "email_not_verified"}` on every authenticated endpoint except `/v1/user/profile`, which registration and

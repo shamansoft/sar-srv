@@ -156,7 +156,7 @@ entitlement:
   timeouts:
     check-ms: 500      # profile load (read)
     increment-ms: 1000 # checkAndIncrement + deductCredit (write transactions)
-    billing-ms: ${ENTITLEMENT_BILLING_TIMEOUT_MS:3000}  # recipe-save billing reserve + settle; timeout → 503
+    billing-ms: ${ENTITLEMENT_BILLING_TIMEOUT_MS:3000}  # recipe-save billing reserve + settle, GET /v1/user/quota read; timeout → 503
     join-wait-ms: ${ENTITLEMENT_BILLING_JOIN_WAIT_MS:60000}  # wait for another save of the same page; then 503
     join-poll-ms: 1000
 ```
