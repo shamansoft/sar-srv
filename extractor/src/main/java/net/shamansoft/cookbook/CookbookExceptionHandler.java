@@ -6,6 +6,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.shamansoft.cookbook.aot.JsonBindingHints;
 import net.shamansoft.cookbook.dto.ErrorResponse;
+import net.shamansoft.cookbook.entitlement.CreditPurchaseException;
 import net.shamansoft.cookbook.entitlement.EntitlementAuthException;
 import net.shamansoft.cookbook.entitlement.EntitlementException;
 import net.shamansoft.cookbook.entitlement.EntitlementResult;
@@ -354,6 +355,23 @@ public class CookbookExceptionHandler {
         );
 
         return new ResponseEntity<>(errorResponse, HttpStatus.BAD_GATEWAY);
+    }
+
+    /** The {@code error} field is the reason, so that the app can tell the cases apart. */
+    @ExceptionHandler(CreditPurchaseException.class)
+    public ResponseEntity<ErrorResponse> handleCreditPurchaseException(
+            CreditPurchaseException e,
+            HttpServletRequest request) {
+
+        HttpStatus status = switch (e.reason()) {
+            case INVALID_PURCHASE -> HttpStatus.BAD_REQUEST;
+            case PURCHASES_NOT_AVAILABLE -> HttpStatus.FORBIDDEN;
+            case PURCHASE_NOT_FOUND -> HttpStatus.NOT_FOUND;
+            case PAYMENT_ALREADY_USED -> HttpStatus.CONFLICT;
+        };
+        log.warn("Credit purchase request {} refused: {}", request.getRequestURI(), e.reason());
+        return new ResponseEntity<>(new ErrorResponse(status.value(), e.reason().name(), e.getMessage(),
+                request.getRequestURI()), status);
     }
 
     /**

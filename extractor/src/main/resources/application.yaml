@@ -455,6 +455,12 @@ entitlement:
     join-wait-ms: ${ENTITLEMENT_BILLING_JOIN_WAIT_MS:60000}
     join-poll-ms: 1000
 
+billing:
+  fake-payments:
+    # Comma-separated Firebase user IDs that may "buy" credits without paying. The credits are real:
+    # keep the list to test accounts. Empty: nobody can buy.
+    user-ids: ${BILLING_FAKE_PAYMENTS_USER_IDS:}
+
 # ------------------------------------------------------------------------------
 # SPRING BOOT ACTUATOR ENDPOINTS
 # ------------------------------------------------------------------------------

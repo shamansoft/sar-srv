@@ -3,6 +3,8 @@ package net.shamansoft.cookbook;
 import jakarta.servlet.http.HttpServletRequest;
 import net.shamansoft.cookbook.dto.ErrorResponse;
 import java.time.Clock;
+import net.shamansoft.cookbook.entitlement.CreditPurchaseException;
+import net.shamansoft.cookbook.entitlement.FirestoreCreditPurchases.PaymentAlreadyUsedException;
 import net.shamansoft.cookbook.entitlement.EntitlementAuthException;
 import net.shamansoft.cookbook.entitlement.EntitlementException;
 import net.shamansoft.cookbook.entitlement.EntitlementOutcome;
@@ -17,6 +19,8 @@ import net.shamansoft.cookbook.exception.UrlFetchException;
 import net.shamansoft.cookbook.exception.UserNotFoundException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -407,5 +411,25 @@ public class CookbookExceptionHandlerTest {
         assertThat(((ErrorResponse) body).getStatus()).isEqualTo(401);
         assertThat(((ErrorResponse) body).getError()).isEqualTo("Unauthorized");
         assertThat(((ErrorResponse) body).getMessage()).isEqualTo("Authentication required");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"INVALID_PURCHASE,400", "PURCHASES_NOT_AVAILABLE,403", "PURCHASE_NOT_FOUND,404",
+            "PAYMENT_ALREADY_USED,409"})
+    void aRefusedPurchaseSendsItsReason(CreditPurchaseException.Reason reason, int status) {
+        var response = controller.handleCreditPurchaseException(
+                new CreditPurchaseException(reason, "why"), httpServletRequest);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(status);
+        assertThat(response.getBody().getStatus()).isEqualTo(status);
+        assertThat(response.getBody().getError()).isEqualTo(reason.name());
+    }
+
+    @Test
+    void aReusedPaymentIsAConflict() {
+        CreditPurchaseException reused = new PaymentAlreadyUsedException();
+
+        assertThat(controller.handleCreditPurchaseException(reused, httpServletRequest).getStatusCode())
+                .isEqualTo(HttpStatus.CONFLICT);
     }
 }

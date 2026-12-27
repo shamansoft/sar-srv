@@ -11,8 +11,8 @@
   - [ ] Add explicit client-deny rules for `billing_accounts` and `billing_payments` in sar-infra (already denied by default).
 - [x] Expose the billing summary to clients: `GET /v1/user/quota`.
 - [ ] Build test-mode purchase processing and ledger reconciliation.
-  - [x] Purchase records, the `PaymentProvider` interface and one transaction that adds the credits, the ledger entry and `lastPurchasedAt` (`feat/credit-purchases`; no provider or endpoint yet).
-  - [ ] A fake provider and the purchase endpoints.
+  - [x] Purchase records, the `PaymentProvider` interface and one transaction that adds the credits, the ledger entry and `lastPurchasedAt` (`feat/credit-purchases`).
+  - [x] A fake provider and the purchase endpoints (`feat/fake-purchases`), for listed user IDs only.
   - [ ] Ledger reconciliation.
 - [ ] Prove page-level credit saves across Google Drive and Dropbox.
   - [ ] Test read-after-write consistency of page lookups: a Drive `appProperties` query by source, and a Dropbox `list_folder` listing matched on the page-key suffix in the file name.
@@ -166,3 +166,11 @@ Decisions made on December 26, 2026 for the purchase core (`feat/credit-purchase
 - A purchase's ledger entry is keyed by the purchase ID and holds `type` (`PURCHASE`), `funding`, `amount` (the number of credits) and `settledAt`.
 - The provider is called outside the transaction, and a repeated confirmation is safe. If the provider fails to start a checkout, the purchase stays pending and is never paid.
 - Left for the real provider: refunds that arrive before their purchase, a second payment for one purchase, and acknowledging Google Play purchases after the credits are added.
+
+Decisions for the fake provider and the endpoints (`feat/fake-purchases`, December 26, 2026):
+
+- Credits are bought only in the app; the extension shows the balance (owner).
+- Fake payments work only for listed user IDs and the list is empty by default (owner). The app's development and production builds use one server, so an open fake would give everyone free credits.
+- A provider decides who may buy through it. Someone it does not serve gets an empty pack list and cannot start a purchase. A user taken off the fake's list cannot finish a purchase started earlier.
+- The app never says that a purchase is paid: it sends the payment screen's result as `proof` and shows the state the server returns. The fake accepts the user's choice as the proof, which is why it must stay closed.
+- One pack: `credits_5`. The API returns no price until there is a real provider.
