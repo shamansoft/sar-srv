@@ -69,7 +69,7 @@ public class MediaController {
 
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(media.mimeType()))
-                .cacheControl(CacheControl.maxAge(30, TimeUnit.DAYS).cachePublic())
+                .cacheControl(CacheControl.maxAge(30, TimeUnit.DAYS).cachePrivate())
                 .body(media.data());
     }
 }

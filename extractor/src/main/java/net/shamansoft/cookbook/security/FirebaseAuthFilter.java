@@ -25,7 +25,6 @@ public class FirebaseAuthFilter extends OncePerRequestFilter {
     // Public endpoints that don't require authentication
     private static final List<String> PUBLIC_PATHS = List.of(
             "/",
-            "/hello",
             "/actuator",
             "/debug"  // Debug/test endpoints (only active in non-prod profiles)
     );

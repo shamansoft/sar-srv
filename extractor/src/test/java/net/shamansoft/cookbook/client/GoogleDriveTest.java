@@ -1,6 +1,9 @@
 package net.shamansoft.cookbook.client;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.MediaType;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -58,6 +61,28 @@ class GoogleDriveTest {
         assertThat(folder).isPresent();
         assertThat(folder.get().id()).isEqualTo("folder_id_123");
         assertThat(folder.get().url()).isEqualTo("https://drive.google.com/file/d/folder_id_123/view");
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void getFolderLogsNoPartOfTheAccessToken(CapturedOutput output) {
+        RestClient mockDriveClient = mock(RestClient.class);
+        GoogleDrive googleDrive = new GoogleDrive(mockDriveClient, mock(RestClient.class));
+        RestClient.RequestHeadersUriSpec mockHeadersSpec = mock(RestClient.RequestHeadersUriSpec.class);
+        RestClient.RequestHeadersSpec mockSpec = mock(RestClient.RequestHeadersSpec.class);
+        RestClient.ResponseSpec mockResponseSpec = mock(RestClient.ResponseSpec.class);
+        when(mockDriveClient.get()).thenReturn(mockHeadersSpec);
+        when(mockHeadersSpec.uri(any(Function.class))).thenReturn(mockSpec);
+        when(mockSpec.header(eq("Authorization"), anyString())).thenReturn(mockSpec);
+        when(mockSpec.retrieve()).thenReturn(mockResponseSpec);
+        when(mockResponseSpec.body(any(ParameterizedTypeReference.class)))
+                .thenReturn(Map.of("files", Collections.emptyList()));
+
+        googleDrive.getFolder("TestFolder", "startOfTok-middle-endOfToken");
+
+        assertThat(output).contains("Searching for folder 'TestFolder'")
+                .doesNotContain("startOfTok")
+                .doesNotContain("endOfToken");
     }
 
     @Test

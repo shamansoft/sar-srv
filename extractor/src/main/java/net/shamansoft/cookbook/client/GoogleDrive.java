@@ -39,13 +39,7 @@ public class GoogleDrive {
                 + name.replace("'", "\\'")
                 + "' and 'root' in parents and trashed=false";
 
-        // Log token info for debugging (masked)
-        String tokenInfo = authToken == null ? "null" :
-                String.format("length=%d, starts=%s..., ends=...%s",
-                        authToken.length(),
-                        authToken.length() > 10 ? authToken.substring(0, 10) : authToken,
-                        authToken.length() > 10 ? authToken.substring(authToken.length() - 10) : "");
-        log.info("Searching for folder '{}' with query: {}, token: {}", name, query, tokenInfo);
+        log.info("Searching for folder '{}' with query: {}", name, query);
 
         Map<String, Object> listResponse = driveClient.get()
                 .uri(uri -> uri.path("/files")
