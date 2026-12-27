@@ -1,5 +1,5 @@
 # sar-srv — Status
-_Last updated: 2026-11-15_
+_Last updated: 2026-12-26_
 
 ## What this is
 The Spring Boot backend for the Save-A-Recipe (SAR) recipe product. It extracts structured recipes from
@@ -18,14 +18,18 @@ sar-ext browser extension and the sar-kmp client; infrastructure is owned by sar
 - **Quality:** JaCoCo (40% min enforced; currently ~80%), OWASP Dependency Check (fails on CVSS ≥ 7.0)
 
 ## Current status
-- **Overall:** Mature and in production. Version `0.15.13-SNAPSHOT`. Actively maintained.
+- **Overall:** Mature and in production. `0.15.36` is live. Actively maintained.
 - **Implemented / working:**
   - Recipe extraction from HTML (`POST /v1/recipes`), from a URL the server fetches (`POST /v1/recipes/url`,
     falls back to markdown.new when the page blocks bots) and from free text (`POST /v1/recipes/custom`)
   - Multi-recipe extraction (a page yielding several recipes) + adaptive HTML cleaning chain
-  - Entitlement/quota system (FREE-tier daily limits, credits fallback, fail-open, 429 + headers)
-  - Recipe storage in Google Drive; Dropbox as a second backend (code merged, rollout pending, see below)
-  - Recipe caching/dedup, Firestore persistence, Firebase auth
+  - Billing of recipe saves per page: FREE gets 2 a day and 10 a month (UTC), then purchased credits
+    (`billing_accounts/{uid}.availableCredits`); unchanged re-saves within three months are free; 429 + `X-Quota-*`
+    headers when used up, 503 when billing is unavailable. Nothing can be bought yet
+    ([plan](docs/plans/20261204-payments-entitlements-and-recipe-credits.md))
+  - Recipe storage in Google Drive or Dropbox
+  - Extraction cache keyed by URL and checked against the page content (three months at most), Firebase auth, verified email required
+  - Usage events for saves and model calls, shown on the sar-infra dashboard
   - Relative recipe image URLs resolved to absolute at read time
   - User tags: `PATCH /v1/recipes/{id}` with `userTags` writes them into the recipe file (`user_tags`,
     Drive and Dropbox); `GET` returns `userTags`; re-extraction keeps them. User notes: the same `PATCH` takes `userNotes` (≤ 5000 chars, stored as
@@ -38,31 +42,34 @@ sar-ext browser extension and the sar-kmp client; infrastructure is owned by sar
   - Prompt-injection defense (Gemini `systemInstruction` + XML-delimited user content)
   - GraalVM native build in CI, deployed to Cloud Run
 - **In progress:**
-  - Dropbox rollout: Dropbox app registration, secrets, deploy and device test — [runbook](docs/runbooks/dropbox-integration.md) (phases 2–6 open)
+  - Payments: purchases, ledger reconciliation, EULA, subscriptions ([plan](docs/plans/20261204-payments-entitlements-and-recipe-credits.md))
   - Build-time OpenAPI YAML generation (springdoc) — planned, not yet wired (see active plan)
 - **Planned / backlog:**
+  - In review (#129): `GET /v1/user/quota`, free quota and credit balance for the app and the extension ([story](../feature-requests/quota-usage.md), BACKLOG 21)
   - YouTube recipe extraction: built in Feb 2026 (Cloud Tasks pipeline, `POST /v1/recipes/youtube`) on the
-    local branch `youtube-prompt`, never pushed or merged. Only the `YOUTUBE_EXTRACTION` quota exists on `main`
+    branch `youtube-prompt`, never merged. Only the `YOUTUBE_EXTRACTION` quota exists on `main`
   - Admin tier management (`PUT /v1/admin/users/{userId}/tier`, `admin:true` claim + AOP guard): built in May 2026
-    on the local branch `update-tier`, never pushed or merged
-  - Keep ingredient sections when the page has schema.org JSON-LD (lost today on JSON-LD pages; 5 of 11 sample pages with sections come out right)
+    on the branch `update-tier`, never merged; must be rechecked against the new billing
+  - Anchored extraction on JSON-LD pages: draft #102, flag off, waiting for a decision
   - OpenAPI spec artifact for downstream client SDK generation (sar-kmp/sar-ext)
-  - Deferred entitlement items (idempotency keys, credits expiry, admin webhook, quota-status endpoint, Redis backend) — see entitlement RFC §9
+  - Deferred entitlement items (admin webhook, Redis backend) — see entitlement RFC §9
 - **Known issues:**
   - Local native-image builds not possible on Apple Silicon (x86-64-v3 required) — native builds run in CI only
   - JWT tier custom-claim staleness window (up to ~1h) is accepted behavior
   - Ingredient groups on JSON-LD pages change with any prompt edit; prompt changes must be measured, not eyeballed
-  - gotovim-doma.ru sample returns "not a recipe" (HTML cleaning drops the recipe)
-  - Pages the server fetches itself (`POST /v1/recipes/url`, or `POST /v1/recipes` without HTML) lose their
-    schema.org JSON-LD: `HtmlFetcher` strips every `<script>`, so the most reliable cleaning strategy never runs
 
 ## Active work
 | Item | Status | Doc |
 |---|---|---|
-| Dropbox storage rollout | Code merged (#88), app registration and deploy open | [docs/runbooks/dropbox-integration.md](docs/runbooks/dropbox-integration.md) |
+| Payments and recipe credits | Foundation live (#116, #118); purchases not started | [docs/plans/20261204-payments-entitlements-and-recipe-credits.md](docs/plans/20261204-payments-entitlements-and-recipe-credits.md) |
 | OpenAPI YAML generation via build | Planned | [docs/plans/20260315-openapi-yaml-generation.md](docs/plans/20260315-openapi-yaml-generation.md) |
 
 ## Recent milestones
+- 2026-12: recipes read in parallel when listing (#126); one folder lookup per save, each step timed (#127)
+- 2026-12: usage events for saves and model calls, `/actuator` locked down (#123); three save bugs fixed (#124)
+- 2026-12: page-level billing with daily and monthly free quota (#116, #118); extraction cache checked against page content (#117)
+- 2026-11: user tags and notes (#110, #111); unverified emails rejected (#107); Jev page screen before Gemini (#109); ad selector fix (#106)
+- 2026-10: prompts per input type (#99, #100); sections, cover and times from JSON-LD (#97, #98, #101); category, tags and language in the API (#105)
 - Extractor on `gemini-3.1-flash-lite` with required+nullable LLM schema fields, rewritten HTML and
   free-text prompts (keep the page's language), post-LLM cleanup, retry/422 for empty answers (#94)
   — [plan](docs/plans/completed/20261014-extractor-3.1-prompt.md)
