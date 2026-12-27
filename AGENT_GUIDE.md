@@ -278,6 +278,13 @@ timeout returns 503 (`DatabaseUnavailableException`) and nothing is saved. A req
 writes nothing: it waits for that reservation to settle, then starts over from reserve (503 if it is still open after
 `join-wait-ms`). PRO and ENTERPRISE skip billing entirely. See `docs/plans/20261204-payments-entitlements-and-recipe-credits.md`.
 
+**Credits are bought through `CreditPurchaseService`** (no provider and no endpoint yet, so nothing can be bought). A provider
+implements `PaymentProvider`: only it knows how a payment is started and verified. `FirestoreCreditPurchases` keeps
+`billing_accounts/{uid}/purchases/{purchaseId}` (`PENDING`, `PAID`, `DECLINED`, `CANCELED`) and adds the credits, the ledger
+entry, `lastPurchasedAt` and `billing_payments/{hash of provider and transaction ID}` in one transaction. That last record is
+shared by all accounts, so one payment adds credits once, whichever purchase or user reports it. `PAID` is final, and a payment
+that arrives after a decline or a cancel still counts, because the money was taken.
+
 Refused saves are counted as `entitlement.check{operation=RECIPE_EXTRACTION,outcome=BILLING_UNAVAILABLE}`. No endpoint on `main`
 is annotated with `@CheckEntitlement` now; the aspect path below (`EntitlementAspect`, `EntitlementService`) remains for an
 operation that annotates a controller method (only `YOUTUBE_EXTRACTION`, on the unmerged `youtube-prompt` branch):
@@ -423,7 +430,7 @@ Post-processing automatically populates deterministic fields after successful AI
 - `GET /v1/user/quota` - What the user has left to save with; read-only, never charges (`UserQuotaService`)
   - Returns: `UserQuotaResponse` with `tier`, `day` and `month` (`available`, `limit`, `resetsAt`; null for PRO/ENTERPRISE) and
     `balance` (`credits`, `lastPurchasedAt`), the purchased credits. `day.available` is never more than is left this month
-  - `lastPurchasedAt` comes from `billing_accounts/{uid}.lastPurchasedAt`; null until a purchase writes it
+  - `lastPurchasedAt` comes from `billing_accounts/{uid}.lastPurchasedAt`; null until the first purchase
   - 503 when billing state cannot be read within `billing-ms`
 
 **Email verification**: `FirebaseAuthFilter` rejects tokens without a verified email with HTTP 403 and

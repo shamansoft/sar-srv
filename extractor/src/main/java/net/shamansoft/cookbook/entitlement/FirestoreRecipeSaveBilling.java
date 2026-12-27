@@ -35,10 +35,10 @@ public class FirestoreRecipeSaveBilling {
 
     private static final String ACCOUNTS = "billing_accounts";
     private static final String SAVES = "recipe_saves";
-    private static final String LEDGER = "ledger";
-    private static final String BALANCE = "availableCredits";
-    /** Absent until a purchase writes it. */
-    private static final String LAST_PURCHASED_AT = "lastPurchasedAt";
+    static final String LEDGER = "ledger";
+    static final String BALANCE = "availableCredits";
+    /** Absent until {@link FirestoreCreditPurchases} writes it. */
+    static final String LAST_PURCHASED_AT = "lastPurchasedAt";
     private static final String COUNT = "count";
     private static final String DAY_WINDOW = "dayWindow";
     private static final String MONTH_WINDOW = "monthWindow";
@@ -293,6 +293,10 @@ public class FirestoreRecipeSaveBilling {
     }
 
     private DocumentReference account(String userId) {
+        return account(firestore, userId);
+    }
+
+    static DocumentReference account(Firestore firestore, String userId) {
         if (userId == null || userId.isBlank() || userId.contains("/")
                 || userId.equals(".") || userId.equals("..")) {
             throw new IllegalArgumentException("Invalid user ID");
@@ -319,11 +323,11 @@ public class FirestoreRecipeSaveBilling {
                 amount == null ? 0 : amount);
     }
 
-    private static Instant instant(Timestamp timestamp) {
+    static Instant instant(Timestamp timestamp) {
         return Instant.ofEpochSecond(timestamp.getSeconds(), timestamp.getNanos());
     }
 
-    private static Timestamp timestamp(Instant instant) {
+    static Timestamp timestamp(Instant instant) {
         return Timestamp.ofTimeSecondsAndNanos(instant.getEpochSecond(), instant.getNano());
     }
 
