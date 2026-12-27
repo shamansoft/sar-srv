@@ -278,8 +278,10 @@ timeout returns 503 (`DatabaseUnavailableException`) and nothing is saved. A req
 writes nothing: it waits for that reservation to settle, then starts over from reserve (503 if it is still open after
 `join-wait-ms`). PRO and ENTERPRISE skip billing entirely. See `docs/plans/20261204-payments-entitlements-and-recipe-credits.md`.
 
-**Credits are bought through `CreditPurchaseService`** (no provider and no endpoint yet, so nothing can be bought). A provider
-implements `PaymentProvider`: only it knows how a payment is started and verified. `FirestoreCreditPurchases` keeps
+**Credits are bought through `CreditPurchaseService`** (`/v1/credits`, app only). A provider implements `PaymentProvider`: only it
+knows who may buy, and how a payment is started and verified. The only one so far is `FakePaymentProvider`, which takes no money
+and serves only the user IDs in `billing.fake-payments.user-ids` (`BILLING_FAKE_PAYMENTS_USER_IDS`, comma-separated, empty by
+default). Its credits are real, so list test accounts only; purchases made with it have `provider: fake`. `FirestoreCreditPurchases` keeps
 `billing_accounts/{uid}/purchases/{purchaseId}` (`PENDING`, `PAID`, `DECLINED`, `CANCELED`) and adds the credits, the ledger
 entry, `lastPurchasedAt` and `billing_payments/{hash of provider and transaction ID}` in one transaction. That last record is
 shared by all accounts, so one payment adds credits once, whichever purchase or user reports it. `PAID` is final, and a payment
@@ -432,6 +434,15 @@ Post-processing automatically populates deterministic fields after successful AI
     `balance` (`credits`, `lastPurchasedAt`), the purchased credits. `day.available` is never more than is left this month
   - `lastPurchasedAt` comes from `billing_accounts/{uid}.lastPurchasedAt`; null until the first purchase
   - 503 when billing state cannot be read within `billing-ms`
+
+**Credit Endpoints** (`/v1/credits`, `CreditPurchaseController`; meant for the app only, the extension sells no credits):
+- `GET /v1/credits/packs` - Packs this user can buy; an empty list when no provider sells to them
+- `POST /v1/credits/purchases` (`packId`) - Starts a pending purchase (201). `provider` tells the app which payment screen to show
+- `POST /v1/credits/purchases/{id}/confirm` (`proof`) - Checks the payment and adds the credits; safe to repeat. The fake
+  provider takes `pay`, `decline` or `cancel`
+- `GET /v1/credits/purchases/{id}` - The purchase as recorded
+- Refusals carry the reason in `error`: 400 `INVALID_PURCHASE`, 403 `PURCHASES_NOT_AVAILABLE`, 404 `PURCHASE_NOT_FOUND`,
+  409 `PAYMENT_ALREADY_USED`; 503 when the purchase cannot be read or written, and confirming again is safe
 
 **Email verification**: `FirebaseAuthFilter` rejects tokens without a verified email with HTTP 403 and
 `{"error": "email_not_verified"}` on every authenticated endpoint except `/v1/user/profile`, which registration and

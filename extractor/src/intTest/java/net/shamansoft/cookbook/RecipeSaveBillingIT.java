@@ -70,6 +70,9 @@ class RecipeSaveBillingIT {
     private static final String FIRESTORE_PROJECT = FirestoreEmulator.projectId(RecipeSaveBillingIT.class);
     static final WireMockServer wiremock = new WireMockServer(wireMockConfig().dynamicPort());
 
+    /** The only test user on the fake provider's list. */
+    private static final String BUYER = "billing-buyer-" + UUID.randomUUID();
+
     static final MutableClock CLOCK = new MutableClock();
     static volatile String currentUser = "billing-user";
 
@@ -106,6 +109,7 @@ class RecipeSaveBillingIT {
         registry.add("firebase.enabled", () -> "false");
         registry.add("entitlement.plans.FREE.RECIPE_EXTRACTION.daily", () -> "2");
         registry.add("entitlement.plans.FREE.RECIPE_EXTRACTION.monthly", () -> "10");
+        registry.add("billing.fake-payments.user-ids", () -> "someone-else, " + BUYER);
         registry.add("entitlement.timeouts.join-wait-ms", () -> "1500");
         registry.add("entitlement.timeouts.join-poll-ms", () -> "100");
     }
@@ -121,8 +125,14 @@ class RecipeSaveBillingIT {
         WireMock.reset();
         // The default client honours Retry-After on a 429; with the test clock in the future that wait is hours.
         restTemplate.getRestTemplate().setRequestFactory(new SimpleClientHttpRequestFactory());
-        userId = "billing-" + UUID.randomUUID();
-        currentUser = userId;
+        signIn("billing-" + UUID.randomUUID());
+        geminiReturns(recipeJson("Chocolate Chip Cookies", "Bake for 12 minutes"));
+        driveStubs();
+    }
+
+    private void signIn(String user) throws Exception {
+        userId = user;
+        currentUser = user;
         firestore.collection("users").document(userId).set(Map.of(
                 "userId", userId,
                 "email", "billing@example.com",
@@ -134,8 +144,6 @@ class RecipeSaveBillingIT {
                         "expiresAt", Timestamp.ofTimeSecondsAndNanos(4_102_444_800L, 0),
                         "connectedAt", Timestamp.now(),
                         "folderId", "folder-123"))).get();
-        geminiReturns(recipeJson("Chocolate Chip Cookies", "Bake for 12 minutes"));
-        driveStubs();
     }
 
     // ---- E3 replay ------------------------------------------------------------------------------------
@@ -362,6 +370,96 @@ class RecipeSaveBillingIT {
         assertThat(response.getHeaders().getCacheControl()).isEqualTo("no-store");
         assertThat(response.getHeaders().containsHeader("X-Quota-Outcome")).isFalse();
         return response.getBody();
+    }
+
+    // ---- buying credits with the fake provider ---------------------------------------------------------
+
+    @Test
+    void aListedUserBuysCreditsAndSavesWithThem() throws Exception {
+        signIn(BUYER);
+        at("2027-10-05T10:00:00Z");
+        save("https://example.com/buy-a");
+        save("https://example.com/buy-b");
+        assertDenied(save("https://example.com/buy-c"), "2027-10-06T00:00:00Z");
+        assertThat(credits("GET", "/packs", null).getBody())
+                .isEqualTo(Map.of("packs", List.of(Map.of("id", "credits_5", "credits", 5))));
+
+        // Declined first: nothing is added, and the read shows the same state
+        Map<String, Object> declined = start();
+        assertThat(confirm(declined, "decline")).containsEntry("status", "DECLINED");
+        assertThat(credits("GET", "/purchases/" + declined.get("id"), null).getBody())
+                .containsEntry("status", "DECLINED").containsEntry("paidAt", null);
+        Map<String, Object> canceled = start();
+        assertThat(confirm(canceled, "cancel")).containsEntry("status", "CANCELED");
+        assertThat(balance()).isNull();
+
+        Map<String, Object> purchase = start();
+        assertThat(purchase).containsOnlyKeys("id", "status", "packId", "credits", "provider", "checkoutUrl",
+                        "createdAt", "paidAt")
+                .containsEntry("status", "PENDING").containsEntry("packId", "credits_5").containsEntry("credits", 5)
+                .containsEntry("provider", "fake").containsEntry("checkoutUrl", null).containsEntry("paidAt", null);
+        assertThat(confirm(purchase, null)).containsEntry("status", "PENDING");
+        Map<String, Object> paid = confirm(purchase, "pay");
+        assertThat(paid).containsEntry("status", "PAID");
+        assertThat(paid.get("paidAt")).isNotNull();
+        assertThat(confirm(purchase, "pay")).isEqualTo(paid);
+        assertThat(confirm(purchase, "cancel")).isEqualTo(paid);
+        assertThat(balance()).isEqualTo(5);
+
+        ResponseEntity<Map> saved = save("https://example.com/buy-c");
+        assertCharged(saved, "ALLOWED_CREDIT", "0");
+        assertThat((Map<?, ?>) quota().get("balance")).satisfies(b -> assertThat(b.get("credits")).isEqualTo(4))
+                .satisfies(b -> assertThat(b.get("lastPurchasedAt")).isEqualTo(paid.get("paidAt")));
+
+        assertRefused(credits("POST", "/purchases", Map.of("packId", "credits_500")), 400, "INVALID_PURCHASE");
+        assertThat(credits("POST", "/purchases", Map.of()).getStatusCode().value()).isEqualTo(400);
+        assertRefused(credits("POST", "/purchases/" + start().get("id") + "/confirm", Map.of("proof", "free")),
+                400, "INVALID_PURCHASE");
+        assertRefused(credits("GET", "/purchases/" + UUID.randomUUID(), null), 404, "PURCHASE_NOT_FOUND");
+        assertRefused(credits("GET", "/purchases/not-an-id", null), 404, "PURCHASE_NOT_FOUND");
+    }
+
+    @Test
+    void anyoneElseCannotBuyOrTouchAnotherUsersPurchase() throws Exception {
+        String stranger = userId;
+        signIn(BUYER);
+        Map<String, Object> theirs = start();
+        signIn(stranger);
+
+        assertThat(credits("GET", "/packs", null).getBody()).isEqualTo(Map.of("packs", List.of()));
+        assertRefused(credits("POST", "/purchases", Map.of("packId", "credits_5")), 403, "PURCHASES_NOT_AVAILABLE");
+        assertRefused(credits("GET", "/purchases/" + theirs.get("id"), null), 404, "PURCHASE_NOT_FOUND");
+        assertRefused(credits("POST", "/purchases/" + theirs.get("id") + "/confirm", Map.of("proof", "pay")),
+                404, "PURCHASE_NOT_FOUND");
+        assertThat(account().get().get().exists()).isFalse();
+        assertThat(account().collection("purchases").get().get().isEmpty()).isTrue();
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> start() {
+        ResponseEntity<Map> response = credits("POST", "/purchases", Map.of("packId", "credits_5"));
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        return response.getBody();
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> confirm(Map<String, Object> purchase, String proof) {
+        ResponseEntity<Map> response = credits("POST", "/purchases/" + purchase.get("id") + "/confirm",
+                proof == null ? Map.of() : Map.of("proof", proof));
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        return response.getBody();
+    }
+
+    private ResponseEntity<Map> credits(String method, String path, Object body) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth("test-firebase-token");
+        return restTemplate.exchange("http://localhost:" + port + "/v1/credits" + path,
+                org.springframework.http.HttpMethod.valueOf(method), new HttpEntity<>(body, headers), Map.class);
+    }
+
+    private static void assertRefused(ResponseEntity<Map> response, int status, String error) {
+        assertThat(response.getStatusCode().value()).isEqualTo(status);
+        assertThat(response.getBody()).containsEntry("error", error);
     }
 
     // ---- helpers --------------------------------------------------------------------------------------

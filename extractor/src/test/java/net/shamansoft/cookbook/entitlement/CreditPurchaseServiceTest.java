@@ -3,6 +3,7 @@ package net.shamansoft.cookbook.entitlement;
 import com.google.api.core.ApiFutures;
 import com.google.api.core.SettableApiFuture;
 import net.shamansoft.cookbook.entitlement.CreditPurchase.Status;
+import net.shamansoft.cookbook.entitlement.CreditPurchaseException.Reason;
 import net.shamansoft.cookbook.entitlement.FirestoreCreditPurchases.PaymentAlreadyUsedException;
 import net.shamansoft.cookbook.entitlement.PaymentProvider.Checkout;
 import net.shamansoft.cookbook.entitlement.PaymentProvider.PaymentResult;
@@ -12,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -19,6 +21,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -45,10 +48,11 @@ class CreditPurchaseServiceTest {
 
     @Test
     void startsAWebCheckoutForTheRecordedPurchase() {
+        when(web.availableTo(USER)).thenReturn(true);
         when(store.create(USER, "web", FIVE)).thenReturn(ApiFutures.immediateFuture(pending));
         when(web.start(pending)).thenReturn(new Checkout("https://pay.example/1"));
 
-        var started = service.start(USER, FIVE, "web");
+        var started = service.start(USER, "credits_5");
 
         assertThat(started.purchase()).isEqualTo(pending);
         assertThat(started.checkout().url()).isEqualTo("https://pay.example/1");
@@ -56,11 +60,47 @@ class CreditPurchaseServiceTest {
     }
 
     @Test
-    void anUnknownProviderRecordsNothing() {
-        assertThatThrownBy(() -> service.start(USER, FIVE, "nope")).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> service().start(USER, FIVE, "web")).isInstanceOf(IllegalArgumentException.class);
-
+    void nothingIsOnSaleWithoutAProviderForThisUser() {
+        for (CreditPurchaseService closed : List.of(service, service())) {
+            assertThat(closed.packs(USER)).isEmpty();
+            assertThatThrownBy(() -> closed.start(USER, "credits_5"))
+                    .isInstanceOfSatisfying(CreditPurchaseException.class,
+                            e -> assertThat(e.reason()).isEqualTo(Reason.PURCHASES_NOT_AVAILABLE));
+        }
         verifyNoInteractions(store);
+    }
+
+    @Test
+    void sellsOnePackOfFiveAndNoOther() {
+        when(appStore.availableTo(USER)).thenReturn(true);
+
+        assertThat(service.packs(USER)).containsExactly(FIVE);
+        assertThatThrownBy(() -> service.start(USER, "credits_500"))
+                .isInstanceOfSatisfying(CreditPurchaseException.class,
+                        e -> assertThat(e.reason()).isEqualTo(Reason.INVALID_PURCHASE));
+        verifyNoInteractions(store);
+    }
+
+    @Test
+    void theFirstProviderInOrderTakesThePurchase() {
+        when(web.availableTo(USER)).thenReturn(true);
+        when(appStore.availableTo(USER)).thenReturn(true);
+        when(store.create(any(), any(), any())).thenReturn(ApiFutures.immediateFuture(pending));
+
+        service(web, appStore).start(USER, "credits_5");
+        service(appStore, web).start(USER, "credits_5");
+
+        var order = inOrder(store);
+        order.verify(store).create(USER, "web", FIVE);
+        order.verify(store).create(USER, "store", FIVE);
+    }
+
+    @Test
+    void aPurchaseWhoseProviderIsGoneChangesNothing() {
+        assertThatThrownBy(() -> service(appStore).confirm(USER, pending.id(), null))
+                .isInstanceOf(IllegalStateException.class);
+
+        verify(store, never()).apply(any(), any(), any());
     }
 
     @Test

@@ -2,7 +2,7 @@ package net.shamansoft.cookbook.entitlement;
 
 /**
  * Takes payments for credit packs. This is the only part of a purchase that depends on the provider:
- * how a payment is started and how it is verified. Purchase records, credits and the ledger belong to
+ * who may buy, how a payment is started and how it is verified. Purchase records, credits and the ledger belong to
  * {@link CreditPurchaseService} and {@link FirestoreCreditPurchases}.
  * <p>
  * It fits both kinds of provider: a web checkout that reports to the server later (Stripe), and a store
@@ -12,6 +12,12 @@ public interface PaymentProvider {
 
     /** Short, stable name stored with every purchase, for example {@code stripe}. Never reuse or rename it. */
     String id();
+
+    /**
+     * Whether this user may buy through this provider. When several providers serve one user, the first in
+     * Spring's {@code @Order} takes the purchase.
+     */
+    boolean availableTo(String userId);
 
     /**
      * Prepares a payment for a purchase that is already recorded. Pass the purchase ID and user ID to the

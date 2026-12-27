@@ -38,6 +38,8 @@ tags:
     description: Recipe extraction, storage, and retrieval operations
   - name: user
     description: The signed-in user's account
+  - name: credits
+    description: Buying credits; meant for the app only
 
 paths:
   /v1/recipes:
@@ -461,6 +463,178 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/credits/packs:
+    get:
+      tags:
+        - credits
+      summary: List the credit packs this user can buy
+      description: An empty list means that nothing is on sale for this user; the app then offers no purchase.
+      operationId: getCreditPacks
+      responses:
+        '200':
+          description: Packs on sale
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreditPacksResponse'
+        '401':
+          description: Unauthorized - Missing or invalid Firebase token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/credits/purchases:
+    post:
+      tags:
+        - credits
+      summary: Start a purchase
+      description: Records a pending purchase. It adds no credits.
+      operationId: startCreditPurchase
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreditPurchaseRequest'
+      responses:
+        '201':
+          description: Pending purchase
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreditPurchaseResponse'
+        '400':
+          description: Bad Request - `error` is `INVALID_PURCHASE` for an unknown pack
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized - Missing or invalid Firebase token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden - `error` is `PURCHASES_NOT_AVAILABLE`; nothing is on sale for this user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Service Unavailable - The purchase cannot be read or written, retry later
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/credits/purchases/{id}:
+    get:
+      tags:
+        - credits
+      summary: Get a purchase
+      operationId: getCreditPurchase
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The purchase as recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreditPurchaseResponse'
+        '401':
+          description: Unauthorized - Missing or invalid Firebase token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Not Found - `error` is `PURCHASE_NOT_FOUND`; this user has no such purchase
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Service Unavailable - The purchase cannot be read or written, retry later
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/credits/purchases/{id}/confirm:
+    post:
+      tags:
+        - credits
+      summary: Check the payment
+      description: |
+        Asks the provider about the payment and adds the credits if it is paid. Safe to repeat: the credits
+        are added once. The app must show the returned status and not decide it itself.
+      operationId: confirmCreditPurchase
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreditPurchaseConfirmRequest'
+      responses:
+        '200':
+          description: The purchase after the check
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreditPurchaseResponse'
+        '400':
+          description: Bad Request - `error` is `INVALID_PURCHASE` for a proof the provider does not understand
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized - Missing or invalid Firebase token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden - `error` is `PURCHASES_NOT_AVAILABLE`; the provider no longer serves this user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Not Found - `error` is `PURCHASE_NOT_FOUND`; this user has no such purchase
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Conflict - `error` is `PAYMENT_ALREADY_USED`; the payment paid for another purchase
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Service Unavailable - The purchase cannot be read or written, retry later
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
 
 components:
   securitySchemes:
@@ -888,6 +1062,82 @@ components:
               nullable: true
               description: When the last purchase was made; null when unknown
               example: "2026-12-20T18:04:00Z"
+
+    CreditPacksResponse:
+      type: object
+      required: [ packs ]
+      properties:
+        packs:
+          type: array
+          items:
+            type: object
+            required: [ id, credits ]
+            properties:
+              id:
+                type: string
+                example: credits_5
+              credits:
+                type: integer
+                description: Credits the pack adds; one credit saves one page
+                example: 5
+
+    CreditPurchaseRequest:
+      type: object
+      required: [ packId ]
+      properties:
+        packId:
+          type: string
+          example: credits_5
+
+    CreditPurchaseConfirmRequest:
+      type: object
+      properties:
+        proof:
+          type: string
+          maxLength: 4096
+          nullable: true
+          description: |
+            What the payment screen returned. For the `fake` provider: `pay`, `decline` or `cancel`.
+            Null when there is nothing to send.
+          example: pay
+
+    CreditPurchaseResponse:
+      type: object
+      required: [ id, status, packId, credits, provider, checkoutUrl, createdAt, paidAt ]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [ PENDING, PAID, DECLINED, CANCELED ]
+          description: PAID is final. DECLINED and CANCELED can still become PAID if the payment went through.
+        packId:
+          type: string
+          example: credits_5
+        credits:
+          type: integer
+          example: 5
+        provider:
+          type: string
+          description: |
+            Who takes the payment; it tells the app which payment screen to show. `fake` takes no money, and
+            the app must say so.
+          example: fake
+        checkoutUrl:
+          type: string
+          nullable: true
+          description: |
+            Page where the user pays. Sent only when the purchase starts, and null when the app shows its own
+            payment screen.
+        createdAt:
+          type: string
+          format: date-time
+        paidAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the credits were added; null until then
 
     QuotaWindow:
       type: object

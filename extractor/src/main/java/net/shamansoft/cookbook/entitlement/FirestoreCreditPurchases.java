@@ -158,9 +158,9 @@ public class FirestoreCreditPurchases {
     }
 
     /** The payment already added credits through another purchase, on this account or a different one. */
-    public static class PaymentAlreadyUsedException extends RuntimeException {
+    public static class PaymentAlreadyUsedException extends CreditPurchaseException {
         public PaymentAlreadyUsedException() {
-            super("This payment was already used for another purchase");
+            super(Reason.PAYMENT_ALREADY_USED, "This payment was already used for another purchase");
         }
     }
 }
