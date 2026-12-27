@@ -126,19 +126,6 @@ class FirebaseAuthFilterTest {
     }
 
     @Test
-    void testPublicPath_HelloPath_AllowsAccess() throws ServletException, IOException, FirebaseAuthException {
-        // Given: request to hello path
-        when(request.getRequestURI()).thenReturn("/hello");
-
-        // When: filter processes request
-        filter.doFilterInternal(request, response, filterChain);
-
-        // Then: request passes through without auth check
-        verify(filterChain).doFilter(request, response);
-        verify(firebaseAuth, never()).verifyIdToken(anyString());
-    }
-
-    @Test
     void testProtectedPath_NoAuthHeader_Returns401() throws ServletException, IOException {
         // Given: protected path without auth header
         setupResponseWriter();
@@ -422,23 +409,10 @@ class FirebaseAuthFilterTest {
     }
 
     @Test
-    void testPublicPath_HelloSubPath_AllowsAccess() throws ServletException, IOException, FirebaseAuthException {
-        // Given: request to hello sub-path
-        when(request.getRequestURI()).thenReturn("/hello/test");
-
-        // When: filter processes request
-        filter.doFilterInternal(request, response, filterChain);
-
-        // Then: request passes through without auth check
-        verify(filterChain).doFilter(request, response);
-        verify(firebaseAuth, never()).verifyIdToken(anyString());
-    }
-
-    @Test
     void testProtectedPath_SimilarToPublicPathButNotMatch_RequiresAuth() throws ServletException, IOException {
-        // Given: path similar to /hello but not matching
+        // Given: path similar to /debug but not matching
         setupResponseWriter();
-        when(request.getRequestURI()).thenReturn("/hello-world");
+        when(request.getRequestURI()).thenReturn("/debug-tools");
         when(request.getHeader("Authorization")).thenReturn(null);
 
         // When: filter processes request

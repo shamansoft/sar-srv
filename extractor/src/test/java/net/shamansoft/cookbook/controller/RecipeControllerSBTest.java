@@ -173,14 +173,6 @@ class RecipeControllerSBTest {
     }
 
     @Test
-    void helloEndpointReturnsGreetingWithName() {
-        ResponseEntity<String> response = restTemplate.getForEntity("/hello/John", String.class);
-
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(response.getBody()).isEqualTo("Hello, Cookbook user John!");
-    }
-
-    @Test
     void createRecipeFromCompressedHtml() throws IOException, AuthenticationException {
         Request request = new Request("compressed html", "Title", "http://example.com");
         Recipe testRecipe = createTestRecipe();
