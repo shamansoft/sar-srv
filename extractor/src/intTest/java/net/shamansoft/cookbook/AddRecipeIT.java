@@ -29,12 +29,14 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
@@ -378,6 +380,30 @@ class AddRecipeIT {
                 .withRequestBody(containing("\"sarPageKey\""))
                 .withRequestBody(containing("Chocolate Chip Cookies")));
         verify(0, patchRequestedFor(urlPathMatching("/files/.*")));
+    }
+
+    @Test
+    @DisplayName("Should return HTTP 428 when Google Drive rejects the stored token")
+    void shouldReturn428WhenDriveRejectsTheToken() throws Exception {
+        setupStorageInfoInFirestore("test-user-123", "revoked-drive-token");
+        stubFor(get(urlPathEqualTo("/files")).willReturn(aResponse().withStatus(401)
+                .withHeader("Content-Type", "application/json")
+                .withBody("{\"error\":{\"code\":401,\"message\":\"Invalid Credentials\"}}")));
+        Request request = new Request("<html><body><h1>Cookies</h1></body></html>", "Cookies",
+                "https://example.com/cookies-revoked");
+
+        ResponseEntity<Map> list = restTemplate.exchange("http://localhost:" + port + RECIPE_PATH,
+                HttpMethod.GET, new HttpEntity<>(createAuthHeaders()), Map.class);
+        ResponseEntity<Map> save = restTemplate.postForEntity(
+                "http://localhost:" + port + RECIPE_PATH + "?compression=none",
+                new HttpEntity<>(request, createAuthHeaders()), Map.class);
+
+        assertThat(List.of(list, save)).allSatisfy(response -> {
+            assertThat(response.getStatusCode().value()).isEqualTo(428);
+            assertThat(response.getBody()).containsEntry("error", "Storage Not Connected");
+            assertThat(response.getBody().get("message")).asString().contains("reconnect storage");
+        });
+        verify(0, postRequestedFor(urlPathEqualTo("/files")));
     }
 
     @Test

@@ -1,5 +1,6 @@
 package net.shamansoft.cookbook.client;
 
+import net.shamansoft.cookbook.exception.StorageNotConnectedException;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpHeaders;
@@ -159,6 +160,23 @@ class DropboxClientTest {
         assertThatThrownBy(() -> client.listFolder("", 20, "token"))
                 .isInstanceOf(RestClientResponseException.class);
         assertThat(slept).isEmpty();
+    }
+
+    @Test
+    void rejectedToken_asksToReconnectAndKeepsTheHttpError() {
+        RestClient restClient = mock(RestClient.class);
+        RestClient.ResponseSpec responseSpec = stubPost(restClient);
+        RestClientResponseException unauthorized = new RestClientResponseException(
+                "expired_access_token", 401, "Unauthorized", null, null, null);
+        when(responseSpec.body(any(ParameterizedTypeReference.class))).thenThrow(unauthorized);
+        when(responseSpec.body(byte[].class)).thenThrow(unauthorized);
+
+        DropboxClient client = new DropboxClient(restClient, objectMapper);
+
+        assertThatThrownBy(() -> client.listFolder("", 20, "token"))
+                .isInstanceOf(StorageNotConnectedException.class).hasCause(unauthorized);
+        assertThatThrownBy(() -> client.downloadAsBytes("id:abc", "token"))
+                .isInstanceOf(StorageNotConnectedException.class).hasCause(unauthorized);
     }
 
     @Test

@@ -1,6 +1,7 @@
 package net.shamansoft.cookbook.client;
 
 import lombok.extern.slf4j.Slf4j;
+import net.shamansoft.cookbook.exception.StorageNotConnectedException;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.MediaType;
@@ -145,6 +146,9 @@ public class DropboxClient {
             try {
                 return call.get();
             } catch (RestClientResponseException e) {
+                if (e.getStatusCode().value() == 401) {
+                    throw StorageNotConnectedException.tokenRejected(e);
+                }
                 long waitSeconds = retryAfterSeconds(e);
                 if (e.getStatusCode().value() != 429
                         || attempt >= MAX_RATE_LIMIT_RETRIES
