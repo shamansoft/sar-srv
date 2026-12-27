@@ -281,14 +281,26 @@ jobs:
     needs: [test, build-and-push]
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    environment: production
+    environment: production  # Holds APP_PRIVATE_KEY; open to main only
     if: ${{ (github.event_name == 'push' || inputs.include_build != false) && inputs.skip_deploy_trigger != true && needs.test.result == 'success' && needs.build-and-push.result == 'success' && github.ref == 'refs/heads/main' }}
 
     steps:
+    # The built-in GITHUB_TOKEN cannot reach another repository. This one works for sar-infra only and is revoked
+    # when the job ends.
+    - name: Generate GitHub App token for sar-infra
+      id: infra-token
+      uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1.12.0
+      with:
+        app-id: ${{ vars.APP_ID }}
+        private-key: ${{ secrets.APP_PRIVATE_KEY }}
+        owner: shamansoft
+        repositories: sar-infra
+        permission-contents: write
+
     - name: Dispatch deploy to sar-infra
       uses: peter-evans/repository-dispatch@ff45666b9427631e3450c54a1bcbee4d9ff4d7c0 # v3.0.0
       with:
-        token: ${{ secrets.CROSS_REPO_PAT }}
+        token: ${{ steps.infra-token.outputs.token }}
         repository: shamansoft/sar-infra
         event-type: deploy
         client-payload: |

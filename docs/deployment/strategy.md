@@ -184,11 +184,13 @@ This document outlines the CI/CD deployment strategy for the cookbook service to
 
 **Purpose**: Dispatch a deploy event to [`sar-infra`](https://github.com/shamansoft/sar-infra) where the actual Terraform apply and health check run.
 
+The release app `sar-ci-bot` sends it, with a short-lived token that works for `sar-infra` only.
+
 ```yaml
 - name: Trigger sar-infra deployment
   uses: peter-evans/repository-dispatch@v3
   with:
-    token: ${{ secrets.CROSS_REPO_PAT }}
+    token: ${{ steps.infra-token.outputs.token }}
     repository: shamansoft/sar-infra
     event-type: deploy
     client-payload: >

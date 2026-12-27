@@ -275,8 +275,7 @@ any branch can read those.
 - Google Cloud needs no secret: the push job logs in with GitHub's OIDC token as `github-actions-deploy`. Google Cloud
   accepts `main` only, so a manual run on another branch builds the image but does not push it. Set up in sar-infra
   `ci-access/`.
-- `APP_PRIVATE_KEY`: private key of the release app (`APP_ID`), which commits the version bump and creates the release
-- `CROSS_REPO_PAT`: GitHub token with Contents: write on `shamansoft/sar-infra` and nothing else. Required for Phase 3 (`trigger-deploy` job). Without it, the deploy dispatch is skipped and no infrastructure deployment occurs.
+- `APP_PRIVATE_KEY`: private key of the release app `sar-ci-bot` (`APP_ID`). The app starts the deploy in `shamansoft/sar-infra` (Phase 3), commits the version bump and creates the release (Phase 4). It must be installed on both repositories. Without the key or the access, Phase 3 fails and nothing is deployed.
 - `GITHUB_TOKEN`: Automatically provided by GitHub
 
 ### Optional Secrets
@@ -325,7 +324,7 @@ Native builds can take 15+ minutes. If timeout:
 ### Deployment Fails
 
 1. Check [sar-infra Actions](https://github.com/shamansoft/sar-infra/actions) for Terraform logs (deploy runs there)
-2. Verify `CROSS_REPO_PAT` secret is valid in sar-srv repository settings
+2. If "Trigger Deploy" failed, check that `APP_PRIVATE_KEY` is set in the `production` environment and that the `sar-ci-bot` app is installed on `sar-infra`
 3. Check Cloud Run service logs:
    ```bash
    gcloud run services logs read cookbook \
