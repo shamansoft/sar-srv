@@ -24,33 +24,33 @@ There is no service account key. The push job logs in with GitHub's OIDC token a
 Cloud accepts only from this repository's `main` branch and which can only push images. Both are set up in sar-infra
 [`ci-access/`](https://github.com/shamansoft/sar-infra/tree/main/ci-access).
 
-### 2. GitHub Repository Secrets
+### 2. GitHub Secrets
 
-Add the following secrets to your GitHub repository:
-
-**Go to**: Repository Settings → Secrets and variables → Actions → New repository secret
+Add the following secrets in GitHub:
 
 #### Required Secrets:
 
-1. **`CROSS_REPO_PAT`** (Required)
-   - GitHub token with Contents: write on `shamansoft/sar-infra` and nothing else
-   - Goes into the `production` environment, not the repository secrets; so does `APP_PRIVATE_KEY`, the release app's key
+1. **`APP_PRIVATE_KEY`** (Required)
+   - Private key of the release app `sar-ci-bot`; its ID is the repository variable `APP_ID`
+   - The app needs Contents: write, and must be installed on `sar-srv` and `sar-infra`
+   - Goes into the `production` environment, not the repository secrets
 
 2. **`CODECOV_TOKEN`** (Optional)
    - For code coverage reporting in PR validation
    - Only needed if using Codecov
+   - A repository secret: Repository Settings → Secrets and variables → Actions → New repository secret
 
 #### How to Add Secrets:
 
 ```bash
 # Method 1: Via GitHub CLI
-gh secret set CROSS_REPO_PAT --env production
+gh secret set APP_PRIVATE_KEY --env production < app-key.pem
 
 # Method 2: Via GitHub UI
 # 1. Go to: https://github.com/YOUR_ORG/YOUR_REPO/settings/environments and open "production"
 # 2. Click "Add environment secret"
-# 3. Name: CROSS_REPO_PAT
-# 4. Value: Paste the token
+# 3. Name: APP_PRIVATE_KEY
+# 4. Value: Paste the whole key file
 # 5. Click "Add secret"
 ```
 
@@ -294,7 +294,7 @@ Example Slack notification step:
 ## Next Steps
 
 1. ✅ Set up GCP service account
-2. ✅ Add `CROSS_REPO_PAT` secret to GitHub
+2. ✅ Add `APP_PRIVATE_KEY` secret to GitHub
 3. ✅ Verify GCP secrets exist in Secret Manager
 4. ✅ Test workflow with manual trigger
 5. ✅ Merge a PR to test automated deployment
